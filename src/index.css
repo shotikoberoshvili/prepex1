@@ -22,13 +22,12 @@
     color: var(--color-brand-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    scroll-behavior: smooth;
   }
 
   body {
     background-color: #FAF8F1;
     color: #213328;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   button,

@@ -1,14 +1,8 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowDown, ArrowUpRight, BookOpen, Sparkles } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Sparkles } from 'lucide-react';
 import type { AppRoute } from '../types/prepex';
 import type { StudyItemType } from '../types/studyItems';
-
-if (typeof window !== 'undefined') {
-  gsap.registerPlugin(ScrollTrigger);
-}
 
 export type RootSectionKey = 'editing' | 'comprehension' | 'terminology' | 'exam' | 'works';
 
@@ -17,6 +11,8 @@ interface RootsOfKnowledgeTreeProps {
   chaptersCount: number;
   audioCount: number;
   examsCount: number;
+  activeRoot?: string | null;
+  onActiveRootChange?: (key: string | null) => void;
   onNavigate: (
     route: AppRoute,
     opts?: {
@@ -38,33 +34,6 @@ interface RootMeta {
   svgPath: string;
   labelPos: { x: string; y: string };
 }
-
-const ENGRAVED_LETTERS = [
-  { char: 'ქ', x: 650, y: 120, size: 42, c: '#DCF2E1', d: 0.2 },
-  { char: 'ა', x: 760, y: 195, size: 36, c: '#F8E6AD', d: 1.1 },
-  { char: 'რ', x: 695, y: 295, size: 46, c: '#A8DFBE', d: 0.6 },
-  { char: 'თ', x: 780, y: 385, size: 38, c: '#DCF2E1', d: 2.0 },
-  { char: 'უ', x: 660, y: 470, size: 44, c: '#BFE4CA', d: 1.5 },
-  { char: 'ლ', x: 748, y: 560, size: 40, c: '#F8E6AD', d: 0.9 },
-  { char: 'ი', x: 678, y: 655, size: 44, c: '#DCF2E1', d: 2.5 },
-  { char: 'ც', x: 765, y: 745, size: 38, c: '#A8DFBE', d: 0.4 },
-  { char: 'ო', x: 698, y: 835, size: 42, c: '#DCF2E1', d: 1.8 },
-  { char: 'დ', x: 642, y: 925, size: 38, c: '#F8E6AD', d: 2.9 },
-  { char: 'ნ', x: 758, y: 1005, size: 44, c: '#BFE4CA', d: 1.2 },
-  { char: 'ა', x: 710, y: 1095, size: 40, c: '#DCF2E1', d: 0.7 },
-];
-
-const GREEN_SAP_PARTICLES = [
-  { x: '45%', top: '8%', c: '#75B891', s: 7, d: 0 },
-  { x: '52%', top: '14%', c: '#E8C27A', s: 6, d: 1.2 },
-  { x: '48%', top: '26%', c: '#4E9970', s: 7, d: 2.1 },
-  { x: '54%', top: '34%', c: '#75B891', s: 6, d: 0.7 },
-  { x: '46%', top: '48%', c: '#A8DFBE', s: 6, d: 1.9 },
-  { x: '51%', top: '58%', c: '#347653', s: 7, d: 2.8 },
-  { x: '47%', top: '69%', c: '#E8C27A', s: 5, d: 0.4 },
-  { x: '53%', top: '79%', c: '#75B891', s: 6, d: 1.5 },
-  { x: '49%', top: '88%', c: '#4E9970', s: 6, d: 2.3 },
-];
 
 const BOTANICAL_MOTES = [
   { x: 8, y: 18, c: '#75B891', s: 6, dur: 7.4, d: 0.3 },
@@ -349,104 +318,16 @@ export function RootsOfKnowledgeTree({
   chaptersCount,
   audioCount,
   examsCount,
+  activeRoot: controlledRoot,
+  onActiveRootChange,
   onNavigate,
 }: RootsOfKnowledgeTreeProps) {
-  const [activeRoot, setActiveRoot] = useState<RootSectionKey | null>(null);
-  const journeyRef = useRef<HTMLDivElement>(null);
-  const trunkSectionRef = useRef<HTMLElement>(null);
-  const canopyRef = useRef<HTMLDivElement>(null);
-  const bookLeftRef = useRef<HTMLDivElement>(null);
-  const bookRightRef = useRef<HTMLDivElement>(null);
-  const trunkGlowRef = useRef<HTMLDivElement>(null);
-  const trunkSvgRef = useRef<SVGSVGElement>(null);
-
-  useLayoutEffect(() => {
-    const trunkSection = trunkSectionRef.current;
-    if (!trunkSection) return;
-
-    const ctx = gsap.context(() => {
-      const q = gsap.utils.selector(trunkSection);
-      const sapLines = q('.scroll-sap-line');
-      const sapDrops = q('.scroll-sap-drop');
-      const engravedLetters = q('.scroll-engrave-letter');
-
-      const tl = gsap.timeline({
-        defaults: { ease: 'none' },
-        scrollTrigger: {
-          trigger: trunkSection,
-          start: 'top 92%',
-          end: 'bottom 25%',
-          scrub: true, // exact reversible frame-by-frame scroll control
-        },
-      });
-
-      // Canopy smoothly recedes upward as camera descends into the trunk
-      if (canopyRef.current) {
-        tl.fromTo(canopyRef.current, { y: 0 }, { y: -165, duration: 1 }, 0);
-      }
-
-      // Subtle descending camera push-in along the enormous trunk
-      if (trunkSvgRef.current) {
-        tl.fromTo(
-          trunkSvgRef.current,
-          { scale: 1, y: -18 },
-          { scale: 1.07, y: 24, duration: 1 },
-          0
-        );
-      }
-
-      // Glow expands gently as we move deeper toward the roots
-      if (trunkGlowRef.current) {
-        tl.fromTo(
-          trunkGlowRef.current,
-          { scale: 0.9, opacity: 0.7 },
-          { scale: 1.15, opacity: 1, duration: 1 },
-          0
-        );
-      }
-
-      // Floating book & quill parallax
-      if (bookLeftRef.current) {
-        tl.fromTo(bookLeftRef.current, { y: 70, rotate: -6 }, { y: -110, rotate: 4, duration: 1 }, 0);
-      }
-      if (bookRightRef.current) {
-        tl.fromTo(bookRightRef.current, { y: -45, rotate: 8 }, { y: 120, rotate: -5, duration: 1 }, 0);
-      }
-
-      // Green sap streams flow down the bark strictly tied to scroll progress
-      sapLines.forEach((line, idx) => {
-        tl.fromTo(
-          line,
-          { attr: { 'stroke-dashoffset': 110 + idx * 14 } },
-          { attr: { 'stroke-dashoffset': -85 - idx * 12 }, duration: 1 },
-          0
-        );
-      });
-
-      // Sap particles descend along trunk purely on scroll
-      sapDrops.forEach((drop, idx) => {
-        tl.fromTo(
-          drop,
-          { y: -30, opacity: 0.25 },
-          { y: 140 + (idx % 3) * 35, opacity: 1, duration: 1 },
-          0
-        );
-      });
-
-      // Engraved Georgian letters progressively light up as the camera passes each one
-      engravedLetters.forEach((letter, idx) => {
-        const startAt = Math.min(0.75, idx * 0.055);
-        tl.fromTo(
-          letter,
-          { opacity: 0.24 },
-          { opacity: 1, duration: 0.24 },
-          startAt
-        );
-      });
-    }, trunkSection);
-
-    return () => ctx.revert();
-  }, []);
+  const [internalRoot, setInternalRoot] = useState<string | null>(null);
+  const activeRoot = controlledRoot !== undefined ? controlledRoot : internalRoot;
+  const setActiveRoot = (key: string | null) => {
+    setInternalRoot(key);
+    onActiveRootChange?.(key);
+  };
 
   const roots: RootMeta[] = [
     {
@@ -519,261 +400,13 @@ export function RootsOfKnowledgeTree({
     onNavigate('library', { libraryTab: key });
   }
 
-  function scrollToElement(id: string) {
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-
   return (
-    <div ref={journeyRef} className="relative w-full overflow-x-clip">
-      {/* ACT A: CONTINUOUS SCROLL-SCRUBBED DESCENT DOWN THE SUNLIT TREE TRUNK */}
-      <section
-        ref={trunkSectionRef}
-        id="tree-trunk"
-        aria-label="ცოდნის ხის ტანი — დაშვება ფესვებისკენ"
-        className="relative w-full overflow-hidden notebook-bg"
-      >
-        <div
-          ref={trunkGlowRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-[34%] h-[40rem] w-[40rem] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(117,184,145,0.22)_0%,rgba(232,194,122,0.12)_50%,transparent_72%)] blur-2xl will-change-transform"
-        />
-
-        {/* Upper canopy branches gradually receding above on scroll */}
-        <div
-          ref={canopyRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 will-change-transform"
-        >
-          <svg viewBox="0 0 1440 280" preserveAspectRatio="xMidYMin slice" className="w-full h-40 sm:h-60" fill="none">
-            <path d="M-20 40 C240 120, 480 145, 650 180" stroke="#6E4F38" strokeWidth="34" strokeLinecap="round" />
-            <path d="M1460 32 C1200 110, 960 145, 790 180" stroke="#6E4F38" strokeWidth="34" strokeLinecap="round" />
-            <ellipse cx="180" cy="40" rx="230" ry="105" fill="#75B891" opacity="0.88" />
-            <ellipse cx="440" cy="18" rx="200" ry="92" fill="#A8DFBE" opacity="0.82" />
-            <ellipse cx="1010" cy="22" rx="210" ry="96" fill="#5CA47B" opacity="0.86" />
-            <ellipse cx="1270" cy="48" rx="230" ry="108" fill="#347653" opacity="0.82" />
-          </svg>
-        </div>
-
-        {/* Scroll-driven Floating Books & Literary Symbols */}
-        <div
-          ref={bookLeftRef}
-          aria-hidden="true"
-          className="pointer-events-none hidden md:flex absolute left-[6%] lg:left-[12%] top-[24%] z-20 flex-col items-center gap-6 will-change-transform"
-        >
-          <svg viewBox="0 0 96 68" className="w-24 lg:w-28 drop-shadow-[0_12px_24px_rgba(33,76,56,0.16)]">
-            <path d="M48 16C36 8 20 8 6 14V54C20 48 36 48 48 56V16Z" fill="#FFFDF7" stroke="#347653" strokeWidth="2.4" />
-            <path d="M48 16C60 8 76 8 90 14V54C76 48 60 48 48 56V16Z" fill="#DCECE0" stroke="#347653" strokeWidth="2.4" />
-            <path d="M48 16V56" stroke="#214C38" strokeWidth="2.4" />
-          </svg>
-          <span className="font-editorial text-5xl font-bold text-[#347653]/40">„“</span>
-        </div>
-
-        <div
-          ref={bookRightRef}
-          aria-hidden="true"
-          className="pointer-events-none hidden md:flex absolute right-[6%] lg:right-[12%] top-[34%] z-20 flex-col items-center gap-6 will-change-transform"
-        >
-          <svg viewBox="0 0 80 80" className="w-20 lg:w-24 drop-shadow-[0_12px_24px_rgba(33,76,56,0.16)]">
-            <path d="M16 68 L48 14 C62 12 68 20 62 34 L34 62 Z" fill="#E8C27A" stroke="#214C38" strokeWidth="2.2" />
-            <path d="M16 68 L48 26" stroke="#214C38" strokeWidth="2" strokeLinecap="round" />
-          </svg>
-          <span className="font-editorial text-5xl font-bold text-[#C98A2E]/45">§</span>
-        </div>
-
-        {/* Glowing green sap particles descending along the trunk strictly on scroll */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden z-20" aria-hidden="true">
-          {GREEN_SAP_PARTICLES.map((p, idx) => (
-            <span
-              key={idx}
-              className="scroll-sap-drop absolute rounded-full will-change-transform"
-              style={{
-                left: p.x,
-                top: p.top,
-                width: `${p.s}px`,
-                height: `${p.s}px`,
-                backgroundColor: p.c,
-                boxShadow: `0 0 12px 3px ${p.c}`,
-              }}
-            />
-          ))}
-        </div>
-
-        {/* Clean Cream Storybook Narrative Cards beside the Trunk */}
-        <div className="pointer-events-none relative z-30 mx-auto max-w-6xl px-6 pt-32 sm:pt-44 pb-8 flex flex-col gap-28 sm:gap-40">
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.45 }}
-            transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-            className="paper-card max-w-sm rounded-3xl p-6"
-          >
-            <p className="text-xs font-bold tracking-[0.16em] text-[#347653] mb-2">
-              ცოდნის ხე
-            </p>
-            <h2 className="font-editorial text-2xl sm:text-3xl font-bold leading-snug text-[#214C38]">
-              ჩადი ტოტებიდან ფესვების სიღრმეში
-            </h2>
-            <p className="mt-2.5 text-sm leading-relaxed text-[#4F6256]">
-              ხის ტანზე ამოტვიფრული ქართული ასოები და მანათობელი მწვანე ნაკადი ქვემოთ, სასწავლო სამყაროებისკენ მიგიძღვება.
-            </p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.45 }}
-            transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-            className="paper-card ml-auto max-w-sm rounded-3xl p-6 text-right"
-          >
-            <p className="text-xs font-bold tracking-[0.16em] text-[#C98A2E] mb-2">
-              მიწისქვეშა მოგზაურობა
-            </p>
-            <h3 className="font-editorial text-xl sm:text-2xl font-bold leading-snug text-[#214C38]">
-              ყოველი ფესვი სწავლის ცალკე გზაა
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-[#4F6256]">
-              ნიადაგის ქვეშ გადაგეშლება ოთხი მთავარი ფესვი: რედაქტირება, გააზრება, ტერმინოლოგია და გამოცდის სიმულაცია.
-            </p>
-            <button
-              type="button"
-              onClick={() => scrollToElement('knowledge-roots')}
-              className="pointer-events-auto mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#347653] hover:text-[#214C38] transition"
-            >
-              <span>ფესვებთან გადასვლა</span>
-              <ArrowDown size={13} />
-            </button>
-          </motion.div>
-        </div>
-
-        {/* Enormous Warm-Brown Illustrated Trunk SVG (scroll-scrubbed camera descent) */}
-        <svg
-          ref={trunkSvgRef}
-          viewBox="0 0 1440 1240"
-          preserveAspectRatio="xMidYMid slice"
-          className="pointer-events-none absolute inset-0 z-10 h-full w-full will-change-transform"
-          fill="none"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="warmTrunkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#5E422E" />
-              <stop offset="30%" stopColor="#846045" />
-              <stop offset="58%" stopColor="#9A7254" />
-              <stop offset="82%" stopColor="#77553D" />
-              <stop offset="100%" stopColor="#543B29" />
-            </linearGradient>
-            <linearGradient id="greenSap" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#DCF2E1" />
-              <stop offset="55%" stopColor="#75B891" />
-              <stop offset="100%" stopColor="#F8E6AD" />
-            </linearGradient>
-          </defs>
-
-          <path
-            d="M555 0 C575 240, 588 520, 565 820 C545 1010, 495 1130, 420 1240 H1020 C945 1130, 895 1010, 875 820 C852 520, 865 240, 885 0 Z"
-            fill="url(#warmTrunkGrad)"
-          />
-
-          <path d="M620 0 C635 280, 610 610, 585 960 C575 1060, 540 1150, 490 1240" stroke="#5A3F2B" strokeWidth="6" strokeLinecap="round" opacity="0.55" />
-          <path d="M720 0 C705 290, 740 590, 718 930 C710 1050, 705 1140, 695 1240" stroke="#684A34" strokeWidth="5.5" strokeLinecap="round" opacity="0.45" />
-          <path d="M812 0 C795 310, 822 610, 845 960 C855 1060, 892 1150, 945 1240" stroke="#D2E8D5" strokeWidth="4.5" strokeLinecap="round" opacity="0.35" />
-
-          {/* Glowing green sap conduits driven strictly by scroll position */}
-          <path
-            d="M645 0 C665 250, 622 480, 650 760 C668 940, 635 1100, 605 1240"
-            stroke="url(#greenSap)"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            pathLength="100"
-            strokeDasharray="24 76"
-            strokeDashoffset="110"
-            className="scroll-sap-line"
-          />
-          <path
-            d="M726 0 C708 220, 756 460, 732 760 C718 940, 730 1100, 725 1240"
-            stroke="#A8DFBE"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            pathLength="100"
-            strokeDasharray="20 80"
-            strokeDashoffset="124"
-            className="scroll-sap-line"
-          />
-          <path
-            d="M800 0 C782 260, 818 520, 795 790 C780 960, 812 1110, 838 1240"
-            stroke="#F8E6AD"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-            pathLength="100"
-            strokeDasharray="22 78"
-            strokeDashoffset="138"
-            className="scroll-sap-line"
-          />
-
-          {/* Engraved Georgian Letters illuminating progressively on scroll */}
-          {ENGRAVED_LETTERS.map((gl, idx) => (
-            <text
-              key={`${gl.char}-${idx}`}
-              x={gl.x}
-              y={gl.y}
-              fill={gl.c}
-              fontSize={gl.size}
-              fontWeight="700"
-              className="font-editorial scroll-engrave-letter"
-              style={{ opacity: 0.24 }}
-            >
-              {gl.char}
-            </text>
-          ))}
-        </svg>
-
-        {/* Warm Grassy Soil Cross-Section Horizon */}
-        <div className="relative z-30 w-full pt-28 sm:pt-36">
-          <svg
-            viewBox="0 0 1440 220"
-            preserveAspectRatio="none"
-            className="block w-full h-36 sm:h-52"
-            fill="none"
-            aria-hidden="true"
-          >
-            {/* Sunny grassy meadow ridge */}
-            <path d="M0 95 C260 40, 480 65, 720 62 C960 58, 1200 38, 1440 92 V220 H0 Z" fill="#6AA87F" />
-            {/* Warm cream-tan soil stratum */}
-            <path d="M0 120 C240 82, 510 104, 720 98 C960 92, 1210 78, 1440 118 V220 H0 Z" fill="#D9CBB0" />
-            {/* Soft earthy beige stratum */}
-            <path d="M0 156 C280 128, 520 150, 720 144 C980 136, 1210 128, 1440 154 V220 H0 Z" fill="#E8E1CF" />
-            {/* Opening into soft sage-cream root sanctuary */}
-            <path d="M0 190 C310 168, 540 186, 720 182 C970 176, 1220 168, 1440 192 V220 H0 Z" fill="#EEF4EB" />
-
-            {/* Botanical pebbles & wildflowers along surface */}
-            <circle cx="215" cy="148" r="7" fill="#C2B194" />
-            <circle cx="345" cy="162" r="5" fill="#B5A486" />
-            <circle cx="1105" cy="150" r="8" fill="#C2B194" />
-            <g transform="translate(132 48)">
-              <rect x="8" y="14" width="6" height="16" rx="2" fill="#347653" />
-              <circle cx="11" cy="10" r="9" fill="#FFFDF7" stroke="#347653" strokeWidth="1.6" />
-              <circle cx="11" cy="10" r="3.5" fill="#E8C27A" />
-            </g>
-            <g transform="translate(1284 44)">
-              <rect x="9" y="14" width="6" height="18" rx="2" fill="#347653" />
-              <circle cx="12" cy="10" r="8" fill="#F9E7A8" stroke="#C98A2E" strokeWidth="1.4" />
-            </g>
-
-            {/* Continuing trunk core passing right through the soil */}
-            <path d="M510 0 C535 80, 560 160, 580 220 H860 C880 160, 905 80, 930 0 Z" fill="#7D5A41" />
-            <path d="M605 0 C618 90, 622 160, 620 220" stroke="#75B891" strokeWidth="4.5" opacity="0.82" />
-            <path d="M720 0 C720 80, 722 150, 720 220" stroke="#DCF2E1" strokeWidth="4.5" opacity="0.85" />
-            <path d="M830 0 C816 80, 818 160, 820 220" stroke="#F8E6AD" strokeWidth="4" opacity="0.85" />
-          </svg>
-        </div>
-      </section>
-
-      {/* ACT B: WARM CREAM & GREEN UNDERGROUND ROOT SANCTUARY */}
+    <div className="relative w-full overflow-x-clip">
+      {/* Seamless continuation on the exact #EEF4EB underground root sanctuary floor */}
       <section
         id="knowledge-roots"
-        aria-label="ცოდნის ფესვები — ინტერაქტიული ნავიგაცია"
-        className="relative w-full bg-[linear-gradient(180deg,#EEF4EB_0%,#F6F4E9_55%,#FAF8F1_100%)] pb-20 sm:pb-28 px-4 sm:px-6 overflow-hidden"
+        aria-label="ცოდნის ფესვები — ინტერაქტიული სამყაროები"
+        className="relative -mt-px w-full bg-[linear-gradient(180deg,#EEF4EB_0%,#F6F4E9_55%,#FAF8F1_100%)] pt-8 pb-20 sm:pb-28 px-4 sm:px-6 overflow-hidden"
       >
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
           {BOTANICAL_MOTES.map((sp, idx) => (
@@ -794,137 +427,6 @@ export function RootsOfKnowledgeTree({
         </div>
 
         <div className="relative z-10 mx-auto max-w-7xl">
-          <div className="relative z-20 mx-auto max-w-2xl text-center pt-4 pb-2">
-            <p className="text-xs font-bold tracking-[0.2em] text-[#347653]">
-              ცოდნის ფესვები
-            </p>
-            <h2
-              className="font-editorial mt-2 text-3xl sm:text-5xl font-bold text-[#214C38]"
-              style={{ textWrap: 'balance' }}
-            >
-              აირჩიე შენი{' '}
-              <span className="text-[#347653]">ფესვი</span>
-            </h2>
-            <p className="mt-3 text-sm sm:text-base text-[#4D6155] leading-relaxed">
-              გადაატარე კურსორი ან დააწკაპე ნებისმიერ ფესვზე, რომ გაანათო გზა და შეხვიდე შესაბამის სასწავლო სამყაროში.
-            </p>
-          </div>
-
-          {/* Interactive Branching Green SVG Root Network */}
-          <div className="relative mx-auto -mt-2 hidden lg:block max-w-6xl">
-            <svg
-              viewBox="0 0 1440 295"
-              className="w-full h-auto overflow-visible"
-              fill="none"
-              aria-label="ინტერაქტიული ფესვების რუკა"
-            >
-              <path d="M580 0 C610 50, 665 80, 720 96 C775 80, 830 50, 860 0 Z" fill="#7D5A41" />
-
-              {/* Central deep taproot */}
-              <path d="M720 40 C720 120, 720 195, 720 288" stroke="#75553E" strokeWidth="20" strokeLinecap="round" />
-              <path
-                d="M720 40 C720 120, 720 195, 720 288"
-                stroke="#75B891"
-                strokeWidth={activeRoot === 'works' ? 8 : 3.5}
-                strokeOpacity={activeRoot === 'works' ? 1 : 0.65}
-                strokeLinecap="round"
-                className="transition-all duration-300"
-              />
-              <path
-                d="M720 40 C720 120, 720 195, 720 288"
-                stroke="#FFFDF7"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                pathLength="100"
-                strokeDasharray="16 84"
-                className={activeRoot === 'works' ? 'animate-sap-flow-fast' : 'animate-sap-flow'}
-              />
-
-              {roots.map((r) => {
-                const isHot = activeRoot === r.key;
-                return (
-                  <g
-                    key={r.key}
-                    className="cursor-pointer"
-                    onMouseEnter={() => setActiveRoot(r.key)}
-                    onMouseLeave={() => setActiveRoot(null)}
-                    onClick={() => openRoot(r.key)}
-                  >
-                    <path d={r.svgPath} stroke="transparent" strokeWidth="48" strokeLinecap="round" />
-                    <path
-                      d={r.svgPath}
-                      stroke="#785841"
-                      strokeWidth={isHot ? 32 : 25}
-                      strokeLinecap="round"
-                      className="transition-all duration-300"
-                    />
-                    <path
-                      d={r.svgPath}
-                      stroke={r.color}
-                      strokeWidth={isHot ? 9 : 4.5}
-                      strokeOpacity={isHot ? 1 : 0.72}
-                      strokeLinecap="round"
-                      className="transition-all duration-300"
-                    />
-                    <path
-                      d={r.svgPath}
-                      stroke="#FFFDF7"
-                      strokeWidth={isHot ? 4 : 2.5}
-                      strokeOpacity={isHot ? 0.95 : 0.65}
-                      strokeLinecap="round"
-                      pathLength="100"
-                      strokeDasharray="16 84"
-                      className={isHot ? 'animate-sap-flow-fast' : 'animate-sap-flow'}
-                    />
-                    <circle
-                      cx={r.key === 'editing' ? 112 : r.key === 'comprehension' ? 425 : r.key === 'terminology' ? 1015 : 1328}
-                      cy="278"
-                      r={isHot ? 15 : 10}
-                      fill={r.color}
-                      className="transition-all duration-300"
-                    />
-                    <circle
-                      cx={r.key === 'editing' ? 112 : r.key === 'comprehension' ? 425 : r.key === 'terminology' ? 1015 : 1328}
-                      cy="278"
-                      r={isHot ? 6.5 : 4}
-                      fill="#FFFDF7"
-                    />
-                  </g>
-                );
-              })}
-            </svg>
-
-            {roots.map((r) => {
-              const isHot = activeRoot === r.key;
-              return (
-                <button
-                  key={r.key}
-                  type="button"
-                  onMouseEnter={() => setActiveRoot(r.key)}
-                  onMouseLeave={() => setActiveRoot(null)}
-                  onFocus={() => setActiveRoot(r.key)}
-                  onBlur={() => setActiveRoot(null)}
-                  onClick={() => openRoot(r.key)}
-                  style={{
-                    left: r.labelPos.x,
-                    top: r.labelPos.y,
-                    borderColor: isHot ? r.color : '#CFDDC9',
-                    boxShadow: isHot ? `0 12px 26px ${r.glow}` : '0 8px 18px rgba(33,76,56,0.1)',
-                  }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 rounded-2xl border bg-[#FFFDF7]/95 px-3.5 py-2 backdrop-blur-sm transition-all duration-300 hover:scale-105 text-left"
-                >
-                  <div className="flex items-center gap-2 whitespace-nowrap">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: r.color }}
-                    />
-                    <span className="text-xs font-bold text-[#214C38]">{r.title}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
           {/* 4 Solid Cream Educational Cards with Custom Illustrated Root Dioramas */}
           <div className="relative z-20 mt-8 lg:mt-4 grid gap-6 md:grid-cols-2">
             {roots.map((r, idx) => {

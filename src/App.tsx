@@ -52,6 +52,27 @@ export default function App() {
     loadDashboard();
   }, [loadDashboard, user?.id]);
 
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const path = window.location.pathname.toLowerCase();
+      const hash = window.location.hash.toLowerCase();
+      if (path === '/admin' || path.startsWith('/admin/') || hash === '#admin') {
+        if (user?.role === 'admin') {
+          setRoute('admin');
+        } else {
+          setRoute('home');
+          if (hash === '#admin' || path.startsWith('/admin')) {
+            window.history.replaceState(null, '', '/');
+          }
+          openAuth('login');
+        }
+      }
+    };
+    syncFromUrl();
+    window.addEventListener('hashchange', syncFromUrl);
+    return () => window.removeEventListener('hashchange', syncFromUrl);
+  }, [user?.role]);
+
   function openAuth(mode: 'login' | 'register' = 'login') {
     setAuthMode(mode);
     setAuthModalOpen(true);
@@ -68,6 +89,11 @@ export default function App() {
       libraryTab?: 'works' | StudyItemType;
     }
   ) {
+    if (target === 'admin' && user?.role !== 'admin') {
+      setRoute('home');
+      openAuth('login');
+      return;
+    }
     if (target === 'library') {
       setLibWorkId(opts?.workId ?? null);
       setLibChapterId(opts?.chapterId ?? null);
@@ -538,6 +564,13 @@ export default function App() {
         onSuccess={(u) => {
           setUser(u);
           loadDashboard();
+          if (u.role === 'admin') {
+            setRoute('admin');
+            setMobileMenuOpen(false);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else if (route === 'admin') {
+            setRoute('home');
+          }
         }}
       />
 

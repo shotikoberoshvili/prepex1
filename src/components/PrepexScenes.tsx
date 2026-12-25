@@ -585,7 +585,7 @@ export function KineticManifestoScene() {
             trigger: el,
             start: 'top 72%',
             end: 'bottom 42%',
-            scrub: 0.8,
+            scrub: 0.1,
           },
         }
       );
@@ -600,7 +600,7 @@ export function KineticManifestoScene() {
             trigger: el,
             start: 'top bottom',
             end: 'bottom top',
-            scrub: 1,
+            scrub: 0.1,
           },
         });
       });

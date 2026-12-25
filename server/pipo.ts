@@ -95,29 +95,133 @@ function scoreMatch(queryNorm: string, tokens: string[], haystack: string): numb
   return score;
 }
 
+interface KnowledgeRow {
+  id: string;
+  title: string;
+  question_patterns: string;
+  answer: string;
+  keywords: string;
+  category_name: string | null;
+  source_type: string | null;
+}
+
+function getActiveKnowledgeRows(): KnowledgeRow[] {
+  return db
+    .prepare(
+      `SELECT k.id, k.title, k.question_patterns, k.answer, k.keywords,
+              c.name as category_name, c.source_type
+       FROM pipo_knowledge k
+       LEFT JOIN pipo_categories c ON c.id = k.category_id
+       WHERE k.is_active = 1`
+    )
+    .all() as unknown as KnowledgeRow[];
+}
+
+function splitPatterns(raw: string): string[] {
+  return raw
+    .split(/[,\n;|]+/)
+    .map((part) => normalizeText(part))
+    .filter((part) => part.length >= 2);
+}
+
+function expandQueryStems(norm: string): string[] {
+  const baseTokens = norm.split(' ').filter((t) => t.length >= 2);
+  const stems = new Set<string>(baseTokens);
+  for (const tok of baseTokens) {
+    if (tok.length >= 6) stems.add(tok.slice(0, 5));
+    else if (tok.length >= 4) stems.add(tok.slice(0, 4));
+  }
+  return Array.from(stems);
+}
+
+function scoreKnowledgeEntry(messageNorm: string, tokens: string[], stems: string[], row: KnowledgeRow): number {
+  let score = 0;
+  const titleNorm = normalizeText(row.title);
+  const keywordsNorm = normalizeText(row.keywords);
+  const answerNorm = normalizeText(row.answer);
+  const patterns = splitPatterns(row.question_patterns);
+
+  // 1. Direct match against admin/pre-written question patterns
+  for (const pat of patterns) {
+    if (pat === messageNorm) {
+      score += 24;
+    } else if (messageNorm.length >= 3 && (messageNorm.includes(pat) || pat.includes(messageNorm))) {
+      score += pat.length >= 5 ? 12 : 7;
+    } else {
+      const patTokens = pat.split(' ').filter((t) => t.length >= 3);
+      if (patTokens.length > 0) {
+        let patHits = 0;
+        for (const pt of patTokens) {
+          if (messageNorm.includes(pt)) patHits += 1;
+        }
+        if (patHits > 0) {
+          score += patHits * 4.5;
+        }
+      }
+    }
+  }
+
+  // 2. Title match
+  if (titleNorm && messageNorm.length >= 3) {
+    if (titleNorm === messageNorm) score += 20;
+    else if (titleNorm.includes(messageNorm) || messageNorm.includes(titleNorm)) score += 10;
+  }
+
+  // 3. Token & Georgian/Latin stem matches across title, keywords, and patterns
+  const patternsJoined = patterns.join(' ');
+  const highValueHaystack = `${titleNorm} ${keywordsNorm} ${patternsJoined}`;
+  for (const tok of tokens) {
+    if (tok.length < 2) continue;
+    if (keywordsNorm.includes(tok)) score += tok.length >= 5 ? 5 : 3;
+    else if (titleNorm.includes(tok)) score += tok.length >= 5 ? 4.5 : 2.5;
+    else if (patternsJoined.includes(tok)) score += 3;
+    else if (answerNorm.includes(tok)) score += 1;
+  }
+  for (const stem of stems) {
+    if (stem.length < 4) continue;
+    if (highValueHaystack.includes(stem)) score += 2;
+  }
+
+  return score;
+}
+
+function getActionsForKnowledge(row: KnowledgeRow, detected: DetectedIntent): PipoAction[] {
+  const combined = normalizeText(`${row.title} ${row.keywords} ${row.question_patterns}`);
+  const out: PipoAction[] = [...detected.actions];
+  if (/(მასალ|შინაარს|ნაწარმოებ|თავი|აუდიო|mp3)/.test(combined)) {
+    out.push({ label: 'სასწავლო მასალები', route: 'library' });
+  }
+  if (/(გამოცდ|სიმულაცი|ტესტ)/.test(combined)) {
+    out.push({ label: 'გამოცდის სიმულაცია', route: 'exam' });
+  }
+  if (/(პროფილ|სტრეკ|კალენდარ)/.test(combined)) {
+    out.push({ label: 'ჩემი პროფილი', route: 'profile' });
+  }
+  if (/(პრაქტიკ|რედაქტ|სავარჯიშ)/.test(combined)) {
+    out.push({ label: 'პრაქტიკა', route: 'practice' });
+  }
+  if (/(დახმარებ|ტექნიკურ|კონტაქტ|ადმინისტრაცი)/.test(combined)) {
+    out.push({ label: 'კონტაქტი', route: 'contact' });
+  }
+  return out;
+}
+
+function dedupeActions(actions: PipoAction[]): PipoAction[] {
+  const map = new Map<string, PipoAction>();
+  for (const a of actions) {
+    map.set(`${a.route}:${a.workId ?? ''}:${a.label}`, a);
+  }
+  return Array.from(map.values()).slice(0, 3);
+}
+
 function buildKnowledgeContext(message: string, historyText: string): {
   contextText: string;
   matchedWorkActions: PipoAction[];
+  kRows: KnowledgeRow[];
 } {
   const combinedNorm = normalizeText(`${message} ${historyText}`);
   const tokens = Array.from(new Set(combinedNorm.split(' ').filter((t) => t.length >= 2)));
-
-  // Source A & B & C from pipo_knowledge + pipo_categories
-  const kRows = db
-    .prepare(
-      `SELECT k.title, k.question_patterns, k.answer, k.keywords, c.name as category_name, c.source_type
-       FROM pipo_knowledge k
-       JOIN pipo_categories c ON c.id = k.category_id
-       WHERE k.is_active = 1`
-    )
-    .all() as Array<{
-    title: string;
-    question_patterns: string;
-    answer: string;
-    keywords: string;
-    category_name: string;
-    source_type: string;
-  }>;
+  const kRows = getActiveKnowledgeRows();
 
   const rankedKnowledge = kRows
     .map((r) => ({
@@ -241,7 +345,164 @@ ${libraryOverviewLines.join('\n') || '(ბიბლიოთეკაში ნ�
 ${matchedMaterialSnippets.length > 0 ? `შესაბამისი ამონარიდები ატვირთული მასალებიდან:\n${matchedMaterialSnippets.slice(0, 12).join('\n\n')}` : ''}
 `.trim();
 
-  return { contextText, matchedWorkActions: matchedWorkActions.slice(0, 2) };
+  return { contextText, matchedWorkActions: matchedWorkActions.slice(0, 2), kRows };
+}
+
+function buildDirectKnowledgeReply(params: {
+  message: string;
+  userName?: string | null;
+  detected: DetectedIntent;
+  kRows: KnowledgeRow[];
+  matchedWorkActions: PipoAction[];
+}): {
+  reply: string;
+  intent: string;
+  actions: PipoAction[];
+  source: 'knowledge' | 'library' | 'fallback';
+} {
+  const msgNorm = normalizeText(params.message);
+  const tokens = Array.from(new Set(msgNorm.split(' ').filter((t) => t.length >= 2)));
+  const stems = expandQueryStems(msgNorm);
+
+  // 1. Score all active rows in pipo_knowledge (pre-written Q&A preserved from DB)
+  const scored = params.kRows
+    .map((row) => ({
+      row,
+      score: scoreKnowledgeEntry(msgNorm, tokens, stems, row),
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  const best = scored[0];
+
+  // If user specifically asks about a published work in the library, prefer answering with that work if stronger
+  if (params.matchedWorkActions.length > 0 && (!best || best.score < 10)) {
+    const workTitles = params.matchedWorkActions.map((a) => a.label.replace(/^გახსენი:\s*/, ''));
+    const workRows = db
+      .prepare('SELECT id, title, author, description FROM works WHERE is_published = 1')
+      .all() as Array<{ id: string; title: string; author: string; description: string }>;
+    const matched = workRows.filter((w) => workTitles.includes(w.title));
+    if (matched.length > 0) {
+      const w = matched[0];
+      const chCount = (
+        db.prepare('SELECT COUNT(*) as c FROM chapters WHERE work_id = ?').get(w.id) as { c: number }
+      ).c;
+      return {
+        reply: `PREPEX-ის ბიბლიოთეკაში მოიძებნა ნაწარმოები „${w.title}“${w.author ? ` (${w.author})` : ''} — ${chCount} თავით.${
+          w.description ? `\n\n${w.description}` : ''
+        }\n\nქვემოთ ღილაკით შეგიძლია პირდაპირ გახსნა სასწავლო მასალა.`,
+        intent: params.detected.intent === 'general' ? 'materials_lookup' : params.detected.intent,
+        actions: dedupeActions([...params.matchedWorkActions, ...params.detected.actions]),
+        source: 'library',
+      };
+    }
+  }
+
+  // Direct match to existing pre-written Q&A entry
+  if (best && best.score >= 3.5) {
+    let reply = best.row.answer.trim();
+    if (params.userName && params.detected.intent === 'greeting' && !reply.includes(params.userName)) {
+      reply = reply.replace(/^გამარჯობა!?/, `გამარჯობა, ${params.userName}!`);
+    }
+    return {
+      reply,
+      intent: params.detected.intent,
+      actions: dedupeActions([...params.matchedWorkActions, ...getActionsForKnowledge(best.row, params.detected)]),
+      source: 'knowledge',
+    };
+  }
+
+  // 2. Intent-specific live DB answers (exam date, practice modules, contact, about)
+  if (/(თარიღ|როდის|როდისაა|ეროვნული გამოცდ)/.test(msgNorm)) {
+    const examDate = getSetting('exam_date', '');
+    const examTitle = getSetting('exam_title', 'ეროვნული გამოცდები');
+    if (examDate) {
+      return {
+        reply: `${examTitle}-ის მითითებული თარიღია: ${examDate}. შეგიძლია მოემზადო სასწავლო მასალებითა და გამოცდის სიმულაციით.`,
+        intent: 'exam_help',
+        actions: dedupeActions([
+          { label: 'გამოცდის სიმულაცია', route: 'exam' },
+          { label: 'სასწავლო მასალები', route: 'library' },
+        ]),
+        source: 'library',
+      };
+    }
+  }
+
+  if (params.detected.intent === 'practice_help') {
+    const mods = db
+      .prepare('SELECT title FROM practice_modules WHERE is_published = 1 ORDER BY sort_order ASC LIMIT 6')
+      .all() as Array<{ title: string }>;
+    const listText = mods.length > 0 ? `\n\nხელმისაწვდომი მოდულები: ${mods.map((m) => `„${m.title}“`).join(', ')}.` : '';
+    return {
+      reply: `პრაქტიკული სავარჯიშოებისთვის გადადი განყოფილებაში „პრაქტიკა“.${listText}`,
+      intent: 'practice_help',
+      actions: dedupeActions([{ label: 'პრაქტიკა', route: 'practice' }]),
+      source: 'library',
+    };
+  }
+
+  if (params.detected.intent === 'contact_help') {
+    return {
+      reply: 'ჩვენთან დასაკავშირებლად გადადი განყოფილებაში „კონტაქტი“ ან მოგვწერე ელფოსტაზე: infoprepex@gmail.com.',
+      intent: 'contact_help',
+      actions: dedupeActions([{ label: 'კონტაქტი', route: 'contact' }]),
+      source: 'library',
+    };
+  }
+
+  if (params.detected.intent === 'about_help') {
+    return {
+      reply: 'PREPEX არის ქართული ენისა და ლიტერატურის საგანმანათლებლო პლატფორმა აბიტურიენტებისთვის — სასწავლო მასალებით, აუდიოწიგნებით, პრაქტიკით და გამოცდის სიმულაციებით.',
+      intent: 'about_help',
+      actions: dedupeActions([{ label: 'ჩვენ შესახებ', route: 'about' }]),
+      source: 'library',
+    };
+  }
+
+  // Fallback by detected intent matching category rows directly
+  const intentFallbackMap: Record<string, string[]> = {
+    greeting: ['მისალმება'],
+    thanks: ['მადლობა'],
+    farewell: ['დამშვიდობება'],
+    audio_help: ['აუდიო', 'mp3'],
+    materials_lookup: ['სასწავლო მასალების'],
+    exam_help: ['გამოცდის სიმულაცია'],
+    profile_streak: ['სტრეკი'],
+    tech_support: ['ტექნიკური დახმარება'],
+    literary_concept: ['მხატვრული ხერხები'],
+  };
+  const fallbackHints = intentFallbackMap[params.detected.intent] || [];
+  for (const hint of fallbackHints) {
+    const found = params.kRows.find((r) => normalizeText(r.title).includes(normalizeText(hint)));
+    if (found) {
+      return {
+        reply: found.answer.trim(),
+        intent: params.detected.intent,
+        actions: dedupeActions([...params.matchedWorkActions, ...getActionsForKnowledge(found, params.detected)]),
+        source: 'knowledge',
+      };
+    }
+  }
+
+  // 3. Friendly fallback listing real available pre-written topics
+  const sampleTitles = params.kRows
+    .filter((r) => r.source_type === 'prepex' || r.source_type === 'study')
+    .slice(0, 5)
+    .map((r) => `• ${r.title}`)
+    .join('\n');
+
+  return {
+    reply: `ამ კითხვაზე ზუსტი პასუხი ჯერ ვერ მოვძებნე ჩემს ბაზაში. სცადე კითხვის სხვაგვარად დასმა ან აირჩიე ერთ-ერთი თემა:\n${
+      sampleTitles || '• სასწავლო მასალები\n• აუდიომასალების მოსმენა\n• გამოცდის სიმულაცია\n• მხატვრული ხერხები'
+    }`,
+    intent: params.detected.intent,
+    actions: dedupeActions([
+      { label: 'სასწავლო მასალები', route: 'library' },
+      { label: 'გამოცდის სიმულაცია', route: 'exam' },
+      { label: 'კონტაქტი', route: 'contact' },
+    ]),
+    source: 'fallback',
+  };
 }
 
 export async function generatePipoReply(params: {
@@ -252,12 +513,8 @@ export async function generatePipoReply(params: {
   reply: string;
   intent: string;
   actions: PipoAction[];
+  source: 'ai' | 'knowledge' | 'library' | 'fallback';
 }> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    throw new Error('PIPO AI სერვისი დროებით მიუწვდომელია: GEMINI_API_KEY არ არის მითითებული სერვერზე.');
-  }
-
   const recentHistory = params.history.slice(-10);
   const historyText = recentHistory
     .filter((h) => h.role === 'user')
@@ -266,18 +523,21 @@ export async function generatePipoReply(params: {
     .join(' ');
 
   const detected = detectIntent(params.message);
-  const { contextText, matchedWorkActions } = buildKnowledgeContext(params.message, historyText);
+  const { contextText, matchedWorkActions, kRows } = buildKnowledgeContext(params.message, historyText);
 
-  const pipoStyle = getSetting(
-    'pipo_style',
-    'მეგობრული, მხარდამჭერი, გასაგები და აკადემიურად ზუსტი ქართული'
-  );
-  const pipoInstructions = getSetting(
-    'pipo_instructions',
-    'შენ ხარ PIPO — PREPEX-ის AI ვირტუალური ასისტენტი ქართული ენისა და ლიტერატურის მიმართულებით.'
-  );
+  const ai = getGeminiClient();
+  if (ai) {
+    try {
+      const pipoStyle = getSetting(
+        'pipo_style',
+        'მეგობრული, მხარდამჭერი, გასაგები და აკადემიურად ზუსტი ქართული'
+      );
+      const pipoInstructions = getSetting(
+        'pipo_instructions',
+        'შენ ხარ PIPO — PREPEX-ის AI ვირტუალური ასისტენტი ქართული ენისა და ლიტერატურის მიმართულებით.'
+      );
 
-  const systemInstruction = `${pipoInstructions}
+      const systemInstruction = `${pipoInstructions}
 
 საუბრის სტილი: ${pipoStyle}.
 ${params.userName ? `მომხმარებლის სახელი: ${params.userName}.` : 'მომხმარებელი სტუმრის რეჟიმშია.'}
@@ -292,38 +552,44 @@ ${params.userName ? `მომხმარებლის სახელი: ${
 
 ${contextText}`;
 
-  const inputBlocks = [
-    ...recentHistory.map((h) =>
-      h.role === 'user'
-        ? { type: 'user_input' as const, content: [{ type: 'text' as const, text: h.content }] }
-        : { type: 'model_output' as const, content: [{ type: 'text' as const, text: h.content }] }
-    ),
-    { type: 'user_input' as const, content: [{ type: 'text' as const, text: params.message }] },
-  ];
+      const inputBlocks = [
+        ...recentHistory.map((h) =>
+          h.role === 'user'
+            ? { type: 'user_input' as const, content: [{ type: 'text' as const, text: h.content }] }
+            : { type: 'model_output' as const, content: [{ type: 'text' as const, text: h.content }] }
+        ),
+        { type: 'user_input' as const, content: [{ type: 'text' as const, text: params.message }] },
+      ];
 
-  const interaction = await ai.interactions.create({
-    model: 'gemini-helium',
-    input: inputBlocks,
-    system_instruction: systemInstruction,
-    generation_config: {
-      thinking_level: 'low',
-    },
-    store: false,
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: inputBlocks,
+        system_instruction: systemInstruction,
+        generation_config: {
+          thinking_level: 'low',
+        },
+        store: false,
+      });
+
+      const reply = (interaction.output_text ?? '').trim();
+      if (reply) {
+        return {
+          reply,
+          intent: detected.intent,
+          actions: dedupeActions([...matchedWorkActions, ...detected.actions]),
+          source: 'ai',
+        };
+      }
+    } catch (err) {
+      console.warn('PIPO AI unavailable, falling back to knowledge base:', err instanceof Error ? err.message : 'unknown error');
+    }
+  }
+
+  return buildDirectKnowledgeReply({
+    message: params.message,
+    userName: params.userName,
+    detected,
+    kRows,
+    matchedWorkActions,
   });
-
-  const reply = (interaction.output_text ?? '').trim();
-  if (!reply) {
-    throw new Error('PIPO-მ ცარიელი პასუხი დააბრუნა. გთხოვ სცადო თავიდან.');
-  }
-
-  const actionsMap = new Map<string, PipoAction>();
-  for (const a of [...matchedWorkActions, ...detected.actions]) {
-    actionsMap.set(`${a.route}:${a.workId ?? ''}:${a.label}`, a);
-  }
-
-  return {
-    reply,
-    intent: detected.intent,
-    actions: Array.from(actionsMap.values()).slice(0, 3),
-  };
 }

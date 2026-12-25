@@ -23,10 +23,15 @@ const QUICK_PROMPTS = [
 
 function getGuestSessionKey(): string {
   try {
-    const existing = window.sessionStorage.getItem('prepex_pipo_guest');
-    if (existing) return existing;
+    const existingLocal = window.localStorage.getItem('prepex_pipo_guest');
+    if (existingLocal) return existingLocal;
+    const existingSession = window.sessionStorage.getItem('prepex_pipo_guest');
+    if (existingSession) {
+      window.localStorage.setItem('prepex_pipo_guest', existingSession);
+      return existingSession;
+    }
     const created = `g_${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
-    window.sessionStorage.setItem('prepex_pipo_guest', created);
+    window.localStorage.setItem('prepex_pipo_guest', created);
     return created;
   } catch {
     return 'guest_default';
@@ -47,11 +52,14 @@ export function PipoWidget({ user, onNavigate }: PipoWidgetProps) {
   useEffect(() => {
     if (!open) return;
     setLoadingHistory(true);
+    setError(null);
     apiRequest<{ conversationId: string | null; messages: PipoMessage[] }>(
       `/api/pipo/history?sessionKey=${encodeURIComponent(sessionKey)}`
     )
-      .then((res) => setMessages(res.messages))
-      .catch(() => {})
+      .then((res) => setMessages(Array.isArray(res.messages) ? res.messages : []))
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'საუბრის ისტორიის ჩატვირთვა ვერ მოხერხდა.');
+      })
       .finally(() => setLoadingHistory(false));
   }, [open, user?.id, sessionKey]);
 
@@ -95,6 +103,8 @@ export function PipoWidget({ user, onNavigate }: PipoWidgetProps) {
       setPipoMood('happy');
       window.setTimeout(() => setPipoMood('idle'), 1400);
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticUser.id));
+      setInput(trimmed);
       setError(err instanceof Error ? err.message : 'PIPO-სთან დაკავშირება ვერ მოხერხდა.');
       setPipoMood('idle');
     } finally {

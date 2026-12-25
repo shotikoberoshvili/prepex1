@@ -2,6 +2,10 @@ import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { db, nowIso } from './db.ts';
 
+export const DESIGNATED_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'infoprepex@gmail.com')
+  .trim()
+  .toLowerCase();
+
 export interface AuthUserRecord {
   id: string;
   email: string;

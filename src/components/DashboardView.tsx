@@ -16,7 +16,7 @@ import {
   MagicalCityAirshipScene,
   ObservatoryPortholeScene,
 } from './PrepexScenes';
-import { MagicalTreeIntro } from './MagicalTreeIntro';
+import { UnifiedMagicalTree } from './UnifiedMagicalTree';
 import { RootsOfKnowledgeTree } from './RootsOfKnowledgeTree';
 
 if (typeof window !== 'undefined') {
@@ -48,6 +48,7 @@ export function DashboardView({
   onOpenAuth,
 }: DashboardViewProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [activeRoot, setActiveRoot] = useState<string | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -79,14 +80,15 @@ export function DashboardView({
   return (
     <div className="relative w-full overflow-x-clip notebook-bg text-[#213328]">
       {/* ===================================================================== */}
-      {/* SCENE 1: PINNED, 100% SCROLL-CONTROLLED TREE HOLLOW & PIPO            */}
-      {/* Scroll Down = Pipo emerges -> climbs branch -> greets in Georgian     */}
-      {/* Scroll Up   = Pipo smoothly returns inside the hollow                 */}
-      {/* Stop Scroll = Pipo freezes exactly at the current frame               */}
+      {/* SCENE 1: ONE SINGLE CONTINUOUS MAGICAL TREE (hollow -> roots)         */}
+      {/* Branches, hollow, Pipo, trunk, soil & roots share one exact world!    */}
       {/* ===================================================================== */}
-      <MagicalTreeIntro
+      <UnifiedMagicalTree
         firstName={user?.firstName ?? null}
         lastOpenedLabel={lastOpenedLabel}
+        activeRoot={activeRoot}
+        onActiveRootChange={setActiveRoot}
+        onNavigate={onNavigate}
         onStartLearning={() =>
           user ? onNavigate('library', { libraryTab: 'works' }) : onOpenAuth('register')
         }
@@ -104,13 +106,15 @@ export function DashboardView({
       />
 
       {/* ===================================================================== */}
-      {/* SCENE 2: THE MAGICAL TREE — CONTINUOUS TRUNK TO UNDERGROUND ROOTS     */}
+      {/* SCENE 2: DETAILED UNDERGROUND ROOT LEARNING WORLDS (seamless floor)   */}
       {/* ===================================================================== */}
       <RootsOfKnowledgeTree
         worksCount={d?.worksCount ?? 0}
         chaptersCount={d?.chaptersCount ?? 0}
         audioCount={d?.audioCount ?? 0}
         examsCount={d?.examsCount ?? 0}
+        activeRoot={activeRoot}
+        onActiveRootChange={setActiveRoot}
         onNavigate={onNavigate}
       />
 

@@ -22,6 +22,7 @@ import {
 } from './server/db.ts';
 import {
   createSession,
+  DESIGNATED_ADMIN_EMAIL,
   getUserById,
   hasAnyAdmin,
   hashPassword,
@@ -285,8 +286,8 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
   const email = parsed.data.email.toLowerCase();
   const row = db
-    .prepare('SELECT id, password_hash, status FROM users WHERE email = ?')
-    .get(email) as { id: string; password_hash: string; status: string } | undefined;
+    .prepare('SELECT id, password_hash, role, status FROM users WHERE email = ?')
+    .get(email) as { id: string; password_hash: string; role: string; status: string } | undefined;
 
   if (!row || !verifyPassword(parsed.data.password, row.password_hash)) {
     res.status(401).json({ error: 'ელფოსტა ან პაროლი არასწორია.' });
@@ -295,6 +296,11 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   if (row.status === 'suspended') {
     res.status(403).json({ error: 'თქვენი ანგარიში დროებით შეჩერებულია. მიმართეთ ადმინისტრაციას.' });
     return;
+  }
+
+  // Server-side verified admin role check exclusively for DESIGNATED_ADMIN_EMAIL
+  if (email === DESIGNATED_ADMIN_EMAIL && row.role !== 'admin') {
+    db.prepare("UPDATE users SET role = 'admin', updated_at = ? WHERE id = ?").run(nowIso(), row.id);
   }
 
   const token = createSession(row.id);
@@ -319,8 +325,8 @@ app.post('/api/auth/request-reset', (req: Request, res: Response) => {
     res.status(400).json({ error: 'შეიყვანეთ ელფოსტა.' });
     return;
   }
-  const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as
-    | { id: string }
+  const user = db.prepare('SELECT id, role FROM users WHERE email = ?').get(email) as
+    | { id: string; role: string }
     | undefined;
   if (!user) {
     res.json({
@@ -336,7 +342,15 @@ app.post('/api/auth/request-reset', (req: Request, res: Response) => {
     'INSERT INTO password_resets (id, user_id, code_hash, expires_at, used_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)'
   ).run(newId(), user.id, codeHash, expires, nowIso());
 
-  // SMTP is not configured in local preview; return notice cleanly
+  // Never expose reset codes for admin accounts or in production responses
+  if (user.role === 'admin' || email === DESIGNATED_ADMIN_EMAIL || isProd) {
+    res.json({
+      ok: true,
+      message: 'თუ ეს ელფოსტა რეგისტრირებულია, აღდგენის ინსტრუქცია მომზადდა.',
+    });
+    return;
+  }
+
   res.json({
     ok: true,
     message:
@@ -1701,7 +1715,7 @@ app.get('/api/pipo/history', optionalAuth, (req: AuthedRequest, res: Response) =
   }
 
   const rows = db
-    .prepare('SELECT id, conversation_id, role, content, intent, actions_json, created_at FROM pipo_messages WHERE conversation_id = ? ORDER BY created_at ASC')
+    .prepare('SELECT id, conversation_id, role, content, intent, actions_json, created_at FROM pipo_messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
     .all(conv.id) as Array<Record<string, unknown>>;
 
   res.json({
@@ -1762,14 +1776,8 @@ app.post('/api/pipo/chat', optionalAuth, async (req: AuthedRequest, res: Respons
   }
 
   const historyRows = db
-    .prepare('SELECT role, content FROM pipo_messages WHERE conversation_id = ? ORDER BY created_at ASC')
+    .prepare('SELECT role, content FROM pipo_messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
     .all(conv.id) as Array<{ role: 'user' | 'assistant'; content: string }>;
-
-  const userMsgId = newId();
-  db.prepare(
-    `INSERT INTO pipo_messages (id, conversation_id, role, content, intent, actions_json, created_at)
-     VALUES (?, ?, 'user', ?, NULL, '[]', ?)`
-  ).run(userMsgId, conv.id, message, ts);
 
   try {
     const result = await generatePipoReply({
@@ -1778,8 +1786,13 @@ app.post('/api/pipo/chat', optionalAuth, async (req: AuthedRequest, res: Respons
       userName: req.user ? `${req.user.firstName}`.trim() : null,
     });
 
+    const userMsgId = newId();
     const botTs = nowIso();
     const botMsgId = newId();
+    db.prepare(
+      `INSERT INTO pipo_messages (id, conversation_id, role, content, intent, actions_json, created_at)
+       VALUES (?, ?, 'user', ?, NULL, '[]', ?)`
+    ).run(userMsgId, conv.id, message, ts);
     db.prepare(
       `INSERT INTO pipo_messages (id, conversation_id, role, content, intent, actions_json, created_at)
        VALUES (?, ?, 'assistant', ?, ?, ?, ?)`
@@ -1820,9 +1833,9 @@ app.get('/api/admin/pipo', requireAdmin, (_req: AuthedRequest, res: Response) =>
     .all() as Array<Record<string, unknown>>;
   const entries = db
     .prepare(
-      `SELECT k.*, c.name as category_name, c.source_type
+      `SELECT k.*, COALESCE(c.name, 'სხვა') as category_name, COALESCE(c.source_type, 'study') as source_type
        FROM pipo_knowledge k
-       JOIN pipo_categories c ON c.id = k.category_id
+       LEFT JOIN pipo_categories c ON c.id = k.category_id
        ORDER BY k.updated_at DESC`
     )
     .all() as Array<Record<string, unknown>>;
@@ -1968,8 +1981,13 @@ app.get('/api/admin/users', requireAdmin, (_req: AuthedRequest, res: Response) =
 app.put('/api/admin/users/:id/status', requireAdmin, (req: AuthedRequest, res: Response) => {
   const id = String(req.params.id);
   const status = req.body?.status === 'suspended' ? 'suspended' : 'active';
-  if (id === req.user!.id && status === 'suspended') {
-    res.status(400).json({ error: 'საკუთარი ადმინისტრატორის ანგარიშის შეჩერება შეუძლებელია.' });
+  const target = db.prepare('SELECT email FROM users WHERE id = ?').get(id) as { email: string } | undefined;
+  if (!target) {
+    res.status(404).json({ error: 'მომხმარებელი ვერ მოიძებნა.' });
+    return;
+  }
+  if ((id === req.user!.id || target.email.toLowerCase() === DESIGNATED_ADMIN_EMAIL) && status === 'suspended') {
+    res.status(400).json({ error: 'მთავარი ადმინისტრატორის ანგარიშის შეჩერება შეუძლებელია.' });
     return;
   }
   db.prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), id);
@@ -1982,8 +2000,13 @@ app.put('/api/admin/users/:id/status', requireAdmin, (req: AuthedRequest, res: R
 app.put('/api/admin/users/:id/role', requireAdmin, (req: AuthedRequest, res: Response) => {
   const id = String(req.params.id);
   const role = req.body?.role === 'admin' ? 'admin' : 'user';
-  if (id === req.user!.id && role !== 'admin') {
-    res.status(400).json({ error: 'საკუთარი თავისთვის ადმინის უფლების მოხსნა შეუძლებელია.' });
+  const target = db.prepare('SELECT email FROM users WHERE id = ?').get(id) as { email: string } | undefined;
+  if (!target) {
+    res.status(404).json({ error: 'მომხმარებელი ვერ მოიძებნა.' });
+    return;
+  }
+  if ((id === req.user!.id || target.email.toLowerCase() === DESIGNATED_ADMIN_EMAIL) && role !== 'admin') {
+    res.status(400).json({ error: 'მთავარი ადმინისტრატორისთვის ადმინის უფლების მოხსნა შეუძლებელია.' });
     return;
   }
   db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE id = ?').run(role, nowIso(), id);
