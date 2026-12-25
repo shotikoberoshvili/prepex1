@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import type { AppRoute, AuthUser } from '../types/prepex';
+import { SectionSceneBanner } from './PrepexScenes';
 
 interface ContactViewProps {
   user: AuthUser | null;
@@ -45,17 +46,12 @@ export function ContactView({ user, onNavigate }: ContactViewProps) {
 
   return (
     <div className="space-y-8 animate-prepex-in max-w-5xl mx-auto">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#347653]">
-          დაკავშირება
-        </p>
-        <h1 className="mt-1 font-editorial text-3xl sm:text-4xl font-bold text-[#214C38]">
-          კონტაქტი
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm sm:text-base text-[#6E7A70] leading-relaxed">
-          გაქვს შეკითხვა სასწავლო მასალებთან, გამოცდის სიმულაციასთან ან ტექნიკურ მხარესთან დაკავშირებით? მოგვწერე და აუცილებლად გიპასუხებთ.
-        </p>
-      </div>
+      <SectionSceneBanner
+        kicker="დაკავშირება"
+        title="კონტაქტი"
+        description="გაქვს შეკითხვა სასწავლო მასალებთან, გამოცდის სიმულაციასთან ან ტექნიკურ მხარესთან დაკავშირებით? მოგვწერე და აუცილებლად გიპასუხებთ."
+        theme="contact"
+      />
 
       <div className="grid gap-6 lg:grid-cols-12 items-start">
         <div className="lg:col-span-7 rounded-3xl border border-[#E1E2D7] bg-white p-6 sm:p-8">

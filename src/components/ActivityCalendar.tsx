@@ -75,7 +75,7 @@ export function ActivityCalendar({ days, currentStreak, bestStreak, compact = fa
   }
 
   return (
-    <div className={`rounded-2xl bg-white border border-[#E1E2D7] ${compact ? 'p-5' : 'p-6'}`}>
+    <div className={`paper-card rounded-3xl ${compact ? 'p-5' : 'p-6'}`}>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h3 className="font-semibold text-[#214C38] text-base">სასწავლო კალენდარი</h3>

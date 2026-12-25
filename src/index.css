@@ -1,15 +1,15 @@
 @import "tailwindcss";
 
 @theme {
-  --color-cream: #F7F5EC;
-  --color-cream-soft: #FBF8F0;
-  --color-mint: #DDEBDD;
-  --color-mint-soft: #EBF3EB;
+  --color-cream: #FAF8F1;
+  --color-cream-soft: #FFFDF7;
+  --color-mint: #DCECE0;
+  --color-mint-soft: #EEF5EC;
   --color-brand: #347653;
   --color-brand-dark: #214C38;
-  --color-brand-ink: #26372D;
-  --color-brand-muted: #778278;
-  --color-line: #E1E2D7;
+  --color-brand-ink: #213328;
+  --color-brand-muted: #5F7065;
+  --color-line: #DAE3D9;
 
   --font-sans: "Noto Sans Georgian", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Noto Serif Georgian", Georgia, serif;
@@ -26,8 +26,8 @@
   }
 
   body {
-    background-color: #F7F5EC;
-    color: #26372D;
+    background-color: #FAF8F1;
+    color: #213328;
     overflow-x: hidden;
   }
 
@@ -52,6 +52,70 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* ========================================================================= */
+/* SUBTLE SCHOOL NOTEBOOK PAPER BACKGROUND SYSTEM                            */
+/* Seamless CSS recreation inspired by the uploaded ruled notebook reference */
+/* ========================================================================= */
+
+.notebook-bg {
+  background-color: #FAF8F1;
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent 0,
+      transparent clamp(22px, 5.2vw, 76px),
+      rgba(202, 100, 92, 0.14) clamp(22px, 5.2vw, 76px),
+      rgba(202, 100, 92, 0.14) calc(clamp(22px, 5.2vw, 76px) + 1px),
+      transparent calc(clamp(22px, 5.2vw, 76px) + 1px)
+    ),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 31px,
+      rgba(52, 118, 83, 0.068) 31px,
+      rgba(52, 118, 83, 0.068) 32px
+    );
+}
+
+.notebook-bg-accent {
+  background-color: #FBF9F2;
+  background-image:
+    linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 34px,
+      rgba(82, 168, 122, 0.34) 34px,
+      rgba(82, 168, 122, 0.34) 36px,
+      transparent 36px
+    ),
+    linear-gradient(
+      90deg,
+      transparent 0,
+      transparent clamp(24px, 5.2vw, 68px),
+      rgba(204, 104, 96, 0.24) clamp(24px, 5.2vw, 68px),
+      rgba(204, 104, 96, 0.24) calc(clamp(24px, 5.2vw, 68px) + 1.5px),
+      transparent calc(clamp(24px, 5.2vw, 68px) + 1.5px)
+    ),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 31px,
+      rgba(52, 118, 83, 0.095) 31px,
+      rgba(52, 118, 83, 0.095) 32px
+    );
+}
+
+.paper-card {
+  background-color: #FFFDF7;
+  border: 1px solid #DAE3D9;
+  box-shadow: 0 18px 42px -28px rgba(33, 76, 56, 0.24);
+}
+
+.paper-reading {
+  background-color: #FFFDF9;
+  border: 1px solid #E1E7DC;
 }
 
 input[type="range"].prepex-range {
@@ -451,6 +515,323 @@ input[type="range"].prepex-range::-moz-range-thumb {
   transform: translateY(0px) scale(0.985);
 }
 
+  /* Cosmic Forest Cinematic Universe Tokens (adapted from reference blueprint to PREPEX brand) */
+  .prepex-cta-3d {
+    background-color: #347653;
+    color: #FFFFFF;
+    box-shadow: 0 5px 0 #183C2B, 0 18px 34px -10px rgba(52, 118, 83, 0.55);
+    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, background-color 180ms ease;
+  }
+
+  .prepex-cta-3d:hover {
+    background-color: #3E8B62;
+    transform: translateY(-2px);
+    box-shadow: 0 7px 0 #183C2B, 0 22px 38px -10px rgba(78, 163, 115, 0.62);
+  }
+
+  .prepex-cta-3d:active {
+    transform: translateY(3px);
+    box-shadow: 0 2px 0 #183C2B, 0 10px 20px -10px rgba(52, 118, 83, 0.5);
+  }
+
+  .prepex-cta-3d-light {
+    background-color: #F7F5EC;
+    color: #163827;
+    box-shadow: 0 5px 0 #B5C8BA, 0 18px 32px -12px rgba(7, 18, 13, 0.55);
+    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, background-color 180ms ease;
+  }
+
+  .prepex-cta-3d-light:hover {
+    background-color: #FFFFFF;
+    transform: translateY(-2px);
+    box-shadow: 0 7px 0 #B5C8BA, 0 22px 36px -12px rgba(7, 18, 13, 0.6);
+  }
+
+  .prepex-cta-3d-light:active {
+    transform: translateY(3px);
+    box-shadow: 0 2px 0 #B5C8BA;
+  }
+
+  @keyframes prepexTwinkle {
+    0%, 100% { opacity: 0.25; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.18); }
+  }
+
+  @keyframes prepexSpinSlow {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes prepexSpinReverse {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+  }
+
+  @keyframes prepexWingFlap {
+    0%, 100% { transform: rotate(-4deg) scaleY(1); }
+    50% { transform: rotate(6deg) scaleY(0.92); }
+  }
+
+  @keyframes prepexAirshipBob {
+    0%, 100% { transform: translateY(0px) rotate(-0.8deg); }
+    50% { transform: translateY(-10px) rotate(1deg); }
+  }
+
+  @keyframes prepexFlagWave {
+    0%, 100% { transform: skewY(0deg) scaleX(1); }
+    50% { transform: skewY(6deg) scaleX(0.92); }
+  }
+
+  @keyframes prepexPipoSoar {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-6deg); }
+    50% { transform: translate3d(8px, -16px, 0) rotate(-2deg); }
+  }
+
+  @keyframes prepexOrbitRing {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+
+  @keyframes prepexPixelFloat {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    50% { transform: translate3d(14px, -10px, 0); }
+  }
+
+  @keyframes prepexWindowGlow {
+    0%, 100% { opacity: 0.72; }
+    50% { opacity: 1; }
+  }
+
+  @keyframes prepexQuillReach {
+    0%, 100% { transform: translateY(0px) rotate(-2deg); }
+    50% { transform: translateY(-7px) rotate(2deg); }
+  }
+
+  .animate-prepex-twinkle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: prepexTwinkle 3.4s ease-in-out infinite;
+  }
+
+  .animate-prepex-propeller {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: prepexSpinSlow 1.6s linear infinite;
+  }
+
+  .animate-prepex-spin-slow {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: prepexSpinSlow 26s linear infinite;
+  }
+
+  .animate-prepex-spin-rev {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: prepexSpinReverse 34s linear infinite;
+  }
+
+  .animate-prepex-wing-flap {
+    transform-box: fill-box;
+    transform-origin: 0% 80%;
+    animation: prepexWingFlap 1.9s ease-in-out infinite;
+  }
+
+  .animate-prepex-airship-bob {
+    animation: prepexAirshipBob 3.8s ease-in-out infinite;
+  }
+
+  .animate-prepex-flag {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: prepexFlagWave 1.4s ease-in-out infinite;
+  }
+
+  .animate-prepex-pipo-soar {
+    animation: prepexPipoSoar 5.2s ease-in-out infinite;
+  }
+
+  .animate-prepex-orbit {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: prepexOrbitRing 48s linear infinite;
+  }
+
+  .animate-prepex-pixel {
+    animation: prepexPixelFloat 7s ease-in-out infinite;
+  }
+
+  .animate-prepex-window {
+    animation: prepexWindowGlow 4.2s ease-in-out infinite;
+  }
+
+  .animate-prepex-quill-reach {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: prepexQuillReach 4s ease-in-out infinite;
+  }
+
+  @keyframes prepexCanopySway {
+    0%, 100% { transform: rotate(-1.6deg) translateX(0px); }
+    50% { transform: rotate(1.8deg) translateX(6px); }
+  }
+
+  @keyframes prepexCanopySwayAlt {
+    0%, 100% { transform: rotate(1.5deg) translateX(0px); }
+    50% { transform: rotate(-1.8deg) translateX(-7px); }
+  }
+
+  @keyframes prepexRayPulse {
+    0%, 100% { opacity: 0.22; transform: scaleX(1); }
+    50% { opacity: 0.42; transform: scaleX(1.06); }
+  }
+
+  @keyframes prepexFirefly {
+    0% { transform: translate3d(0, 0, 0) scale(0.8); opacity: 0.2; }
+    25% { opacity: 0.95; }
+    50% { transform: translate3d(18px, -32px, 0) scale(1.2); opacity: 1; }
+    75% { opacity: 0.7; }
+    100% { transform: translate3d(-10px, -64px, 0) scale(0.75); opacity: 0.12; }
+  }
+
+  @keyframes prepexFernSway {
+    0%, 100% { transform: rotate(-3deg); }
+    50% { transform: rotate(4deg); }
+  }
+
+  @keyframes prepexLeafDrift {
+    0% { transform: translate3d(-20px, -10px, 0) rotate(-18deg); opacity: 0; }
+    15% { opacity: 0.9; }
+    85% { opacity: 0.85; }
+    100% { transform: translate3d(110px, 140px, 0) rotate(56deg); opacity: 0; }
+  }
+
+  @keyframes prepexPupilLook {
+    0%, 18%, 100% { transform: translateX(0px); }
+    32%, 48% { transform: translateX(-2.2px); }
+    64%, 82% { transform: translateX(2.2px); }
+  }
+
+  .animate-forest-canopy {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: prepexCanopySway 7.5s ease-in-out infinite;
+  }
+
+  .animate-forest-canopy-alt {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: prepexCanopySwayAlt 9s ease-in-out infinite;
+  }
+
+  .animate-forest-ray {
+    transform-box: fill-box;
+    transform-origin: top center;
+    animation: prepexRayPulse 6.4s ease-in-out infinite;
+  }
+
+  .animate-forest-firefly {
+    animation: prepexFirefly 7.8s ease-in-out infinite;
+  }
+
+  .animate-forest-fern {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: prepexFernSway 5.2s ease-in-out infinite;
+  }
+
+  .animate-forest-leaf-drift {
+    animation: prepexLeafDrift 10.5s ease-in-out infinite;
+  }
+
+  .animate-pipo-look-pupils {
+    animation: prepexPupilLook 2.8s ease-in-out infinite;
+  }
+
+  /* Roots of Knowledge — continuous trunk-to-roots animations */
+  @keyframes prepexSapFlow {
+    0% { stroke-dashoffset: 120; opacity: 0.25; }
+    20% { opacity: 1; }
+    80% { opacity: 0.95; }
+    100% { stroke-dashoffset: -120; opacity: 0.25; }
+  }
+
+  @keyframes prepexSapParticleDown {
+    0% { transform: translate3d(0, -18px, 0) scale(0.7); opacity: 0; }
+    18% { opacity: 0.95; }
+    82% { opacity: 0.9; }
+    100% { transform: translate3d(0, 120px, 0) scale(1.1); opacity: 0; }
+  }
+
+  @keyframes prepexEngraveGlow {
+    0%, 100% { opacity: 0.42; filter: drop-shadow(0 0 4px rgba(185, 162, 232, 0.25)); }
+    50% { opacity: 0.96; filter: drop-shadow(0 0 12px rgba(185, 162, 232, 0.85)); }
+  }
+
+  @keyframes prepexRootAura {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 0.88; }
+  }
+
+  @keyframes prepexCorrectionLine {
+    0%, 100% { opacity: 0.35; transform: scaleX(0.94); }
+    50% { opacity: 1; transform: scaleX(1.02); }
+  }
+
+  @keyframes prepexPenWrite {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-14deg); }
+    50% { transform: translate3d(8px, -3px, 0) rotate(-8deg); }
+  }
+
+  @keyframes prepexClockSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  .animate-sap-flow {
+    animation: prepexSapFlow 5.4s linear infinite;
+  }
+
+  .animate-sap-flow-fast {
+    animation: prepexSapFlow 2.1s linear infinite;
+  }
+
+  .animate-sap-drop {
+    animation: prepexSapParticleDown 4.8s ease-in-out infinite;
+  }
+
+  .animate-engrave-glow {
+    animation: prepexEngraveGlow 4.2s ease-in-out infinite;
+  }
+
+  .animate-root-aura {
+    animation: prepexRootAura 3.8s ease-in-out infinite;
+  }
+
+  .animate-correction-line {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: prepexCorrectionLine 2.8s ease-in-out infinite;
+  }
+
+  .animate-pen-write {
+    transform-box: fill-box;
+    transform-origin: bottom left;
+    animation: prepexPenWrite 3.2s ease-in-out infinite;
+  }
+
+  .animate-clock-minute {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: prepexClockSpin 14s linear infinite;
+  }
+
+  .animate-clock-hour {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: prepexClockSpin 64s linear infinite;
+  }
+
 /* Accessibility: respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -468,6 +849,25 @@ input[type="range"].prepex-range::-moz-range-thumb {
   .animate-prepex-glow,
   .animate-prepex-sheen,
   .animate-prepex-timer-warn,
+  .animate-prepex-twinkle,
+  .animate-prepex-propeller,
+  .animate-prepex-spin-slow,
+  .animate-prepex-spin-rev,
+  .animate-prepex-wing-flap,
+  .animate-prepex-airship-bob,
+  .animate-prepex-flag,
+  .animate-prepex-pipo-soar,
+  .animate-prepex-orbit,
+  .animate-prepex-pixel,
+  .animate-prepex-window,
+  .animate-prepex-quill-reach,
+  .animate-forest-canopy,
+  .animate-forest-canopy-alt,
+  .animate-forest-ray,
+  .animate-forest-firefly,
+  .animate-forest-fern,
+  .animate-forest-leaf-drift,
+  .animate-pipo-look-pupils,
   .animate-pipo-blink,
   .animate-pipo-tassel,
   .animate-pipo-breathe,
@@ -477,12 +877,23 @@ input[type="range"].prepex-range::-moz-range-thumb {
   .animate-pipo-hop,
   .animate-pipo-think,
   .animate-pipo-load,
-  .animate-prepex-bubble {
+  .animate-prepex-bubble,
+  .animate-sap-flow,
+  .animate-sap-flow-fast,
+  .animate-sap-drop,
+  .animate-engrave-glow,
+  .animate-root-aura,
+  .animate-correction-line,
+  .animate-pen-write,
+  .animate-clock-minute,
+  .animate-clock-hour {
     animation: none !important;
   }
 
   .prepex-card-hover:hover,
-  .prepex-btn-glow:hover {
+  .prepex-btn-glow:hover,
+  .prepex-cta-3d:hover,
+  .prepex-cta-3d-light:hover {
     transform: none !important;
   }
 }

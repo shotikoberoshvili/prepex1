@@ -16,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { SectionSceneBanner } from './PrepexScenes';
 import type {
   AppRoute,
   AuthUser,
@@ -422,36 +423,29 @@ export function PracticeView({
   // Modules Grid View
   return (
     <div className="space-y-8 animate-prepex-in">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#347653]">
-            ინტერაქტიული მომზადება
-          </p>
-          <h1 className="mt-1 font-editorial text-3xl sm:text-4xl font-bold text-[#214C38]">
-            პრაქტიკა და სასწავლო მოდულები
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm sm:text-base text-[#6E7A70] leading-relaxed">
-            აირჩიე მიმართულება — შეასრულე რედაქტირების, გრამატიკისა და ტექსტის გააზრების სავარჯიშოები მყისიერი განმარტებით, ან გახსენი ნაწარმოებების ბიბლიოთეკა.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2.5 shrink-0">
+      <SectionSceneBanner
+        kicker="ინტერაქტიული მომზადება"
+        title="პრაქტიკა და სასწავლო მოდულები"
+        description="აირჩიე მიმართულება — შეასრულე რედაქტირების, გრამატიკისა და ტექსტის გააზრების სავარჯიშოები მყისიერი განმარტებით, ან გახსენი ბიბლიოთეკა."
+        theme="practice"
+      >
+        <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
             onClick={() => onNavigate('library')}
-            className="inline-flex items-center gap-2 rounded-full border border-[#214C38]/20 bg-white px-5 py-2.5 text-sm font-semibold text-[#214C38] transition hover:bg-[#DDEBDD]"
+            className="inline-flex items-center gap-2 rounded-xl border border-[#DDEBDD]/30 bg-[#0B1F16]/80 px-5 py-2.5 text-sm font-semibold text-[#F7F5EC] transition hover:bg-[#173D2B]"
           >
             <BookOpen size={16} /> სასწავლო მასალები
           </button>
           <button
             type="button"
             onClick={() => onNavigate('exam')}
-            className="inline-flex items-center gap-2 rounded-full bg-[#347653] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#214C38]"
+            className="prepex-cta-3d inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold"
           >
             <Timer size={16} /> სრული სიმულაცია
           </button>
         </div>
-      </div>
+      </SectionSceneBanner>
 
       {error && (
         <div className="rounded-xl border border-[#F2CECC] bg-[#FCEFEE] px-4 py-3 text-sm text-[#992F2B]">

@@ -23,6 +23,7 @@ import type {
 import type { StudyItemDetail, StudyItemSummary, StudyItemType } from '../types/studyItems';
 import { WorkCover } from './BrandAssets';
 import { AmbientPageOrnaments } from './EducationalMotion';
+import { SectionSceneBanner } from './PrepexScenes';
 import { RichTextView } from './RichTextView';
 import { AudioPlayer } from './AudioPlayer';
 import {
@@ -37,6 +38,7 @@ interface LibraryViewProps {
   initialWorkId?: string | null;
   initialChapterId?: string | null;
   initialComponentKey?: ComponentKey | null;
+  initialTab?: 'works' | StudyItemType;
   onActivityRecorded: () => void;
   onOpenAuth: () => void;
 }
@@ -46,10 +48,11 @@ export function LibraryView({
   initialWorkId,
   initialChapterId,
   initialComponentKey,
+  initialTab = 'works',
   onActivityRecorded,
   onOpenAuth,
 }: LibraryViewProps) {
-  const [sectionTab, setSectionTab] = useState<'works' | StudyItemType>('works');
+  const [sectionTab, setSectionTab] = useState<'works' | StudyItemType>(initialTab);
   const [works, setWorks] = useState<WorkSummary[]>([]);
   const [studyItems, setStudyItems] = useState<StudyItemSummary[]>([]);
   const [studyCategories, setStudyCategories] = useState<string[]>([]);
@@ -150,6 +153,10 @@ export function LibraryView({
       loadStudyItems(sectionTab);
     }
   }, [sectionTab]);
+
+  useEffect(() => {
+    setSectionTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     if (initialChapterId) {
@@ -569,16 +576,14 @@ export function LibraryView({
   return (
     <div className="relative space-y-6 animate-prepex-in">
       <AmbientPageOrnaments />
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-editorial text-3xl font-bold text-[#214C38]">სასწავლო მასალები</h1>
-          <p className="text-sm text-[#6E7A70] mt-1">
-            ნაწარმოებები, რედაქტირების დავალებები, ტერმინოლოგიის სასწავლო ქარდები და ტექსტის გააზრება.
-          </p>
-        </div>
-
-        <div className="relative w-full sm:w-80">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#778278]" />
+      <SectionSceneBanner
+        kicker="სასწავლო ბიბლიოთეკა"
+        title="სასწავლო მასალები"
+        description="ნაწარმოებები, რედაქტირების დავალებები, ტერმინოლოგიის სასწავლო ბარათები და ტექსტის გააზრება — ერთ სუფთა სივრცეში."
+        theme="library"
+      >
+        <div className="relative w-full sm:w-96">
+          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A8DFBE]" />
           <input
             type="search"
             value={search}
@@ -590,10 +595,10 @@ export function LibraryView({
                 ? 'ძებნა ტერმინით ან კატეგორიით...'
                 : 'ძებნა სათაურით ან კატეგორიით...'
             }
-            className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-[#E1E2D7] bg-white focus:border-[#347653] outline-none"
+            className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-[#DDEBDD]/25 bg-[#0B1F16]/85 text-[#F7F5EC] placeholder:text-[#A8DFBE]/60 focus:border-[#E8C27A] outline-none"
           />
         </div>
-      </div>
+      </SectionSceneBanner>
 
       {/* Distinct Section Switcher Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">

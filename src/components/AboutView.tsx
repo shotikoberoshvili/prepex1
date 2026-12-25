@@ -8,6 +8,7 @@ import {
   Timer,
 } from 'lucide-react';
 import type { AppRoute } from '../types/prepex';
+import { SectionSceneBanner } from './PrepexScenes';
 
 interface AboutViewProps {
   onNavigate: (route: AppRoute) => void;
@@ -39,33 +40,29 @@ export function AboutView({ onNavigate }: AboutViewProps) {
 
   return (
     <div className="space-y-12 animate-prepex-in max-w-5xl mx-auto">
-      <section className="rounded-[2rem] border border-[#E1E2D7] bg-white p-8 sm:p-12 space-y-5">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#347653]">
-          ჩვენ შესახებ
-        </p>
-        <h1 className="font-editorial text-3xl sm:text-5xl font-bold leading-tight text-[#214C38]">
-          PREPEX — ქართული ენისა და ლიტერატურის თანამედროვე სასწავლო სივრცე
-        </h1>
-        <p className="max-w-3xl text-base sm:text-lg leading-relaxed text-[#5F6C62]">
-          PREPEX შექმნილია აბიტურიენტებისთვის, რომელთაც სურთ ერთიანი ეროვნული გამოცდებისთვის სისტემური, მშვიდი და შედეგიანი მომზადება. ჩვენ ვაერთიანებთ აკადემიურად ზუსტ სასწავლო მასალებს, პრაქტიკულ სავარჯიშოებს, აუდიოჩანაწერებსა და გამოცდის სიმულაციას ერთ სუფთა პლატფორმაში.
-        </p>
-        <div className="flex flex-wrap gap-3 pt-2">
+      <SectionSceneBanner
+        kicker="ჩვენ შესახებ"
+        title="PREPEX — ქართული ენისა და ლიტერატურის თანამედროვე სასწავლო სივრცე"
+        description="PREPEX შექმნილია აბიტურიენტებისთვის, რომელთაც სურთ ერთიანი ეროვნული გამოცდებისთვის სისტემური, მშვიდი და შედეგიანი მომზადება — აკადემიურად ზუსტი მასალებით, აუდიოჩანაწერებითა და გამოცდის სიმულაციით."
+        theme="about"
+      >
+        <div className="flex flex-wrap gap-3">
           <button
             type="button"
             onClick={() => onNavigate('practice')}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#347653] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#214C38]"
+            className="prepex-cta-3d inline-flex items-center gap-1.5 rounded-xl px-6 py-3 text-sm font-bold"
           >
             პრაქტიკის დაწყება <ArrowUpRight size={16} />
           </button>
           <button
             type="button"
             onClick={() => onNavigate('contact')}
-            className="rounded-full border border-[#214C38]/20 bg-[#FBF8F0] px-6 py-3 text-sm font-semibold text-[#214C38] transition hover:bg-[#DDEBDD]"
+            className="rounded-xl border border-[#DDEBDD]/30 bg-[#0B1F16]/80 px-6 py-3 text-sm font-semibold text-[#F7F5EC] transition hover:bg-[#173D2B]"
           >
             დაგვიკავშირდი
           </button>
         </div>
-      </section>
+      </SectionSceneBanner>
 
       <section className="space-y-6">
         <div className="space-y-1">

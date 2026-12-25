@@ -12,6 +12,7 @@ import {
 import { apiRequest, formatDuration, formatGeorgianDate } from '../lib/api';
 import type { AuthUser, DashboardData, ExamAttemptResult } from '../types/prepex';
 import { ActivityCalendar } from './ActivityCalendar';
+import { SectionSceneBanner } from './PrepexScenes';
 
 interface ProfileViewProps {
   user: AuthUser | null;
@@ -96,29 +97,18 @@ export function ProfileView({
   return (
     <div className="space-y-6 animate-prepex-in">
       {/* Header */}
-      <div className="rounded-2xl bg-white border border-[#E1E2D7] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#347653] text-white font-bold text-xl flex items-center justify-center shrink-0">
-            {user.firstName.slice(0, 1)}
-            {user.lastName.slice(0, 1)}
-          </div>
-          <div>
-            <h1 className="font-editorial text-2xl font-bold text-[#214C38]">
-              {user.firstName} {user.lastName}
-            </h1>
-            <div className="text-sm text-[#6E7A70]">
-              {user.email} · {user.role === 'admin' ? 'ადმინისტრატორი' : 'აბიტურიენტი'} · რეგისტრაცია:{' '}
-              {formatGeorgianDate(user.createdAt)}
-            </div>
-          </div>
-        </div>
-
+      <SectionSceneBanner
+        kicker={user.role === 'admin' ? 'ადმინისტრატორი' : 'აბიტურიენტის გვერდი'}
+        title={`${user.firstName} ${user.lastName}`}
+        description={`${user.email} · რეგისტრაცია: ${formatGeorgianDate(user.createdAt)}`}
+        theme="profile"
+      >
         <div className="flex flex-wrap items-center gap-2.5">
           {user.role === 'admin' && (
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="px-4 py-2 rounded-xl bg-[#DDEBDD] text-[#214C38] hover:bg-[#DCE5DC] text-xs font-medium inline-flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl bg-[#E8C27A] text-[#0B1E15] hover:bg-[#F2D59B] text-xs font-bold inline-flex items-center gap-1.5"
             >
               <ShieldCheck size={15} /> ადმინის პანელი
             </button>
@@ -126,12 +116,12 @@ export function ProfileView({
           <button
             type="button"
             onClick={onLogout}
-            className="px-4 py-2 rounded-xl border border-[#E1E2D7] text-[#4A574D] hover:bg-[#FCEFEE] hover:text-[#992F2B] hover:border-[#EABAB8] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="px-4 py-2 rounded-xl border border-[#DDEBDD]/30 bg-[#0B1F16]/80 text-[#F7F5EC] hover:bg-[#992F2B] hover:border-[#992F2B] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
           >
             <LogOut size={15} /> გამოსვლა
           </button>
         </div>
-      </div>
+      </SectionSceneBanner>
 
       {/* Real Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">

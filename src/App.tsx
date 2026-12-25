@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Mail, Menu, X } from 'lucide-react';
 import { apiRequest, setAuthToken } from './lib/api';
 import type { AppRoute, AuthUser, ComponentKey, DashboardData } from './types/prepex';
+import type { StudyItemType } from './types/studyItems';
 import { PrepexLogo } from './components/BrandAssets';
 import { AuthModal } from './components/AuthModal';
 import { DashboardView } from './components/DashboardView';
@@ -32,6 +33,7 @@ export default function App() {
   const [libWorkId, setLibWorkId] = useState<string | null>(null);
   const [libChapterId, setLibChapterId] = useState<string | null>(null);
   const [libCompKey, setLibCompKey] = useState<ComponentKey | null>(null);
+  const [libTab, setLibTab] = useState<'works' | StudyItemType>('works');
   const [practiceModuleId, setPracticeModuleId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
@@ -63,12 +65,14 @@ export default function App() {
       chapterId?: string;
       componentKey?: ComponentKey;
       practiceModuleId?: string;
+      libraryTab?: 'works' | StudyItemType;
     }
   ) {
     if (target === 'library') {
       setLibWorkId(opts?.workId ?? null);
       setLibChapterId(opts?.chapterId ?? null);
       setLibCompKey(opts?.componentKey ?? null);
+      setLibTab(opts?.libraryTab ?? 'works');
     }
     if (target === 'practice') {
       setPracticeModuleId(opts?.practiceModuleId ?? null);
@@ -93,39 +97,44 @@ export default function App() {
 
   const navItems: Array<{ id: AppRoute; label: string }> = [
     { id: 'home', label: 'მთავარი' },
+    { id: 'library', label: 'მასალები' },
     { id: 'practice', label: 'პრაქტიკა' },
-    { id: 'exam', label: 'გამოცდის სიმულაცია' },
+    { id: 'exam', label: 'სიმულაცია' },
     { id: 'about', label: 'ჩვენ შესახებ' },
     { id: 'contact', label: 'კონტაქტი' },
   ];
 
+  const isHome = route === 'home';
+
   const navLinkClass = (active: boolean) =>
-    `rounded-full px-3.5 py-2 text-sm font-medium text-[#26372D] transition whitespace-nowrap shrink-0 hover:bg-[#DDEBDD] ${
-      active ? 'bg-[#DDEBDD] text-[#214C38]' : ''
+    `px-3 py-2 text-sm font-medium transition whitespace-nowrap shrink-0 border-b-2 ${
+      active
+        ? 'border-[#347653] text-[#1D4632] font-semibold'
+        : 'border-transparent text-[#495B4F] hover:text-[#1D4632] hover:border-[#75B891]/70'
     }`;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F5EC] text-[#26372D]">
-      {/* Navbar styled after prepex-app.base44.app */}
-      <header className="sticky top-0 z-40 border-b border-[#E1E2D7]/80 bg-[#F7F5EC]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 gap-4">
-          {/* Brand Lockup */}
+    <div className="min-h-screen flex flex-col notebook-bg text-[#213328]">
+      {/* Clean Warm-Ivory Sticky Navbar */}
+      <header className="sticky top-0 z-40 border-b border-[#D6E1D5] bg-[#FAF8F1]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 gap-6">
+          {/* Brand Lockup — exact existing PREPEX logo */}
           <button
             type="button"
             onClick={() => handleNavigate('home')}
             aria-label="PREPEX"
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white p-1 shadow-xs border border-[#E1E2D7]/70">
-              <PrepexLogo size={32} />
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white p-1 border border-[#D8E2D7] shadow-xs">
+              <PrepexLogo size={28} />
             </span>
             <span className="font-editorial text-xl font-bold tracking-wide text-[#214C38]">
               PREPEX
             </span>
           </button>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden items-center gap-1 lg:flex" aria-label="მთავარი ნავიგაცია">
+          {/* Desktop Navigation — clean single-line links */}
+          <nav className="hidden items-center gap-2 lg:flex" aria-label="მთავარი ნავიგაცია">
             {navItems.map((item) => (
               <button
                 key={item.id}
@@ -139,17 +148,17 @@ export default function App() {
           </nav>
 
           {/* Desktop Right Actions */}
-          <div className="hidden items-center gap-2 lg:flex shrink-0">
+          <div className="hidden items-center gap-2.5 lg:flex shrink-0">
             {user ? (
               <>
                 {user.role === 'admin' && (
                   <button
                     type="button"
                     onClick={() => handleNavigate('admin')}
-                    className={`rounded-full border px-4 py-2 text-sm font-medium transition whitespace-nowrap ${
+                    className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition whitespace-nowrap ${
                       route === 'admin'
-                        ? 'border-[#347653] bg-[#DDEBDD] text-[#214C38]'
-                        : 'border-[#214C38]/20 bg-white/80 text-[#214C38] hover:bg-[#DDEBDD]'
+                        ? 'border-[#347653] bg-[#DCECE0] text-[#1D4632]'
+                        : 'border-[#CFDEC9] text-[#355342] hover:border-[#347653] hover:text-[#1D4632]'
                     }`}
                   >
                     ადმინი
@@ -158,10 +167,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleNavigate('profile')}
-                  className={`rounded-full px-4 py-2 text-sm font-medium transition whitespace-nowrap ${
+                  className={`rounded-xl px-4 py-2 text-xs font-bold transition whitespace-nowrap ${
                     route === 'profile'
                       ? 'bg-[#214C38] text-white'
-                      : 'bg-[#347653] text-white shadow-xs hover:bg-[#214C38]'
+                      : 'bg-[#347653] text-white hover:bg-[#2B6345]'
                   }`}
                 >
                   ჩემი გვერდი
@@ -169,7 +178,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="rounded-full border border-[#214C38]/20 px-4 py-2 text-sm font-medium text-[#26372D] transition hover:bg-[#DDEBDD] whitespace-nowrap"
+                  className="rounded-xl border border-[#CFDEC9] px-3.5 py-2 text-xs font-medium text-[#46594D] transition hover:bg-[#EEF5EC] hover:text-[#214C38] whitespace-nowrap"
                 >
                   გამოსვლა
                 </button>
@@ -179,14 +188,14 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openAuth('login')}
-                  className="rounded-full px-4 py-2 text-sm font-medium text-[#26372D] transition hover:bg-[#DDEBDD] whitespace-nowrap"
+                  className="rounded-xl px-3.5 py-2 text-sm font-medium text-[#355342] transition hover:text-[#1D4632] hover:bg-[#EEF5EC] whitespace-nowrap"
                 >
                   შესვლა
                 </button>
                 <button
                   type="button"
                   onClick={() => openAuth('register')}
-                  className="rounded-full bg-[#347653] px-5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-[#214C38] whitespace-nowrap"
+                  className="rounded-xl bg-[#347653] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#2B6345] whitespace-nowrap shadow-[0_3px_0_#214C38]"
                 >
                   რეგისტრაცია
                 </button>
@@ -197,7 +206,7 @@ export default function App() {
           {/* Mobile Hamburger */}
           <button
             type="button"
-            className="rounded-full p-2 text-[#214C38] hover:bg-[#DDEBDD] transition lg:hidden"
+            className="rounded-xl p-2 text-[#214C38] hover:bg-[#EEF5EC] transition lg:hidden"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label="მენიუ"
             aria-expanded={mobileMenuOpen}
@@ -208,7 +217,7 @@ export default function App() {
 
         {/* Mobile Menu Drawer */}
         {mobileMenuOpen && (
-          <div className="border-t border-[#E1E2D7] bg-[#F7F5EC] px-4 pb-4 lg:hidden animate-prepex-in">
+          <div className="border-t border-[#D6E1D5] bg-[#FAF8F1] px-4 pb-4 lg:hidden animate-prepex-in">
             <nav className="flex flex-col py-2 space-y-1">
               {navItems.map((item) => (
                 <button
@@ -216,7 +225,9 @@ export default function App() {
                   type="button"
                   onClick={() => handleNavigate(item.id)}
                   className={`rounded-xl px-3.5 py-3 text-left text-sm font-medium transition ${
-                    route === item.id ? 'bg-[#DDEBDD] text-[#214C38]' : 'text-[#26372D] hover:bg-[#DDEBDD]/60'
+                    route === item.id
+                      ? 'bg-[#347653] text-white'
+                      : 'text-[#2C4235] hover:bg-[#EEF5EC]'
                   }`}
                 >
                   {item.label}
@@ -227,7 +238,9 @@ export default function App() {
                   type="button"
                   onClick={() => handleNavigate('admin')}
                   className={`rounded-xl px-3.5 py-3 text-left text-sm font-medium transition ${
-                    route === 'admin' ? 'bg-[#DDEBDD] text-[#214C38]' : 'text-[#26372D] hover:bg-[#DDEBDD]/60'
+                    route === 'admin'
+                      ? 'bg-[#214C38] text-white'
+                      : 'text-[#214C38] hover:bg-[#EEF5EC]'
                   }`}
                 >
                   ადმინი
@@ -241,14 +254,14 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleNavigate('profile')}
-                    className="flex-1 rounded-full bg-[#347653] py-2.5 text-sm font-medium text-white"
+                    className="flex-1 rounded-xl bg-[#347653] py-2.5 text-sm font-bold text-white"
                   >
                     ჩემი გვერდი
                   </button>
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="flex-1 rounded-full border border-[#214C38]/20 bg-white py-2.5 text-sm font-medium text-[#214C38]"
+                    className="flex-1 rounded-xl border border-[#CFDEC9] bg-white py-2.5 text-sm font-medium text-[#355342]"
                   >
                     გამოსვლა
                   </button>
@@ -258,14 +271,14 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openAuth('login')}
-                    className="flex-1 rounded-full border border-[#214C38]/20 bg-white py-2.5 text-sm font-medium text-[#214C38]"
+                    className="flex-1 rounded-xl border border-[#CFDEC9] bg-white py-2.5 text-sm font-medium text-[#355342]"
                   >
                     შესვლა
                   </button>
                   <button
                     type="button"
                     onClick={() => openAuth('register')}
-                    className="flex-1 rounded-full bg-[#347653] py-2.5 text-sm font-medium text-white"
+                    className="flex-1 rounded-xl bg-[#347653] py-2.5 text-sm font-bold text-white"
                   >
                     რეგისტრაცია
                   </button>
@@ -277,7 +290,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className={`flex-1 w-full ${route === 'home' ? '' : 'mx-auto max-w-7xl px-4 py-8 sm:px-6 pb-24'}`}>
+      <main className={`flex-1 w-full ${isHome ? '' : 'mx-auto max-w-7xl px-4 py-8 sm:px-6 pb-20'}`}>
         {route === 'home' && (
           <DashboardView
             user={user}
@@ -304,6 +317,7 @@ export default function App() {
             initialWorkId={libWorkId}
             initialChapterId={libChapterId}
             initialComponentKey={libCompKey}
+            initialTab={libTab}
             onActivityRecorded={loadDashboard}
             onOpenAuth={() => openAuth('login')}
           />
@@ -344,32 +358,37 @@ export default function App() {
         )}
       </main>
 
-      {/* Dark Forest Footer matching prepex-app.base44.app */}
-      <footer className="relative mt-20 overflow-hidden bg-[#214C38] text-white">
+      {/* Warm Sage-Cream Botanical Footer */}
+      <footer
+        className={`relative overflow-hidden bg-[#EAF2E8] text-[#213328] border-t border-[#CFDEC9] ${
+          isHome ? '' : 'mt-16'
+        }`}
+      >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 right-10 h-64 w-64 rounded-full bg-[#347653]/35 blur-3xl"
+          className="pointer-events-none absolute -top-28 right-12 h-72 w-72 rounded-full bg-[#B9DEC2]/45 blur-3xl"
         />
-        <div className="relative mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-4">
-          <div className="md:col-span-2">
+        <div className="relative mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-12">
+          {/* Brand Summary */}
+          <div className="md:col-span-4 space-y-4">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white p-1">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white p-1 border border-[#D6E1D5]">
                 <PrepexLogo size={30} />
               </span>
-              <span className="font-editorial text-xl font-bold tracking-wide text-white">
+              <span className="font-editorial text-xl font-bold tracking-wide text-[#214C38]">
                 PREPEX
               </span>
             </div>
-            <p className="mt-4 max-w-sm text-sm leading-relaxed text-white/75">
-              მოემზადე გამოცდებისთვის უფრო ჭკვიანურად — ქართული ენისა და ლიტერატურის სასწავლო ბიბლიოთეკა, აუდიომასალები, გამოცდის სიმულაცია და PIPO AI ასისტენტი.
+            <p className="max-w-sm text-sm leading-relaxed text-[#4E6155]">
+              ქართული ენისა და ლიტერატურის თანამედროვე საგანმანათლებლო სამყარო აბიტურიენტებისთვის — სასწავლო მასალები, აუდიოწიგნები, გამოცდის სიმულაცია და PIPO.
             </p>
-            <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <a
                 href="mailto:infoprepex@gmail.com"
                 aria-label="ელ. ფოსტა: infoprepex@gmail.com"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-medium text-white/90 transition hover:-translate-y-0.5 hover:bg-white/20 hover:text-white"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#C9D9C6] bg-[#FFFDF7] px-3.5 py-2 text-xs font-medium text-[#214C38] transition hover:border-[#347653] hover:bg-white"
               >
-                <Mail size={15} />
+                <Mail size={14} />
                 <span>infoprepex@gmail.com</span>
               </a>
               <a
@@ -377,17 +396,8 @@ export default function App() {
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="PREPEX Facebook-ზე"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-medium text-white/90 transition hover:-translate-y-0.5 hover:bg-white/20 hover:text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C9D9C6] bg-[#FFFDF7] px-3.5 py-2 text-xs font-medium text-[#214C38] transition hover:border-[#347653] hover:bg-white"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  <path d="M22 12.06C22 6.504 17.523 2 12 2S2 6.504 2 12.06c0 5.022 3.657 9.184 8.438 9.94v-7.03H7.898v-2.91h2.54V9.845c0-2.522 1.492-3.915 3.777-3.915 1.094 0 2.238.197 2.238.197v2.476h-1.26c-1.243 0-1.63.775-1.63 1.57v1.887h2.773l-.443 2.91h-2.33V22c4.78-.756 8.437-4.918 8.437-9.94Z" />
-                </svg>
                 <span>Facebook</span>
               </a>
               <a
@@ -395,97 +405,126 @@ export default function App() {
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="PREPEX Instagram-ზე"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-medium text-white/90 transition hover:-translate-y-0.5 hover:bg-white/20 hover:text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#C9D9C6] bg-[#FFFDF7] px-3.5 py-2 text-xs font-medium text-[#214C38] transition hover:border-[#347653] hover:bg-white"
               >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-                  <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
-                </svg>
                 <span>Instagram</span>
               </a>
             </div>
           </div>
 
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/60 mb-3">
+          {/* Column 1: Platform Navigation */}
+          <div className="md:col-span-2">
+            <p className="text-xs font-bold tracking-[0.14em] text-[#347653] mb-3.5">
               პლატფორმა
             </p>
-            <ul className="space-y-2.5 text-sm text-white/85">
+            <ul className="space-y-2.5 text-sm text-[#43564A]">
+              {navItems.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate(item.id)}
+                    className="hover:text-[#1D4632] transition"
+                  >
+                    {item.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Column 2: Learning Directions */}
+          <div className="md:col-span-3">
+            <p className="text-xs font-bold tracking-[0.14em] text-[#347653] mb-3.5">
+              ცოდნის ფესვები
+            </p>
+            <ul className="space-y-2.5 text-sm text-[#43564A]">
               <li>
-                <button type="button" onClick={() => handleNavigate('home')} className="hover:text-white transition">
-                  მთავარი
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('library', { libraryTab: 'works' })}
+                  className="hover:text-[#1D4632] transition"
+                >
+                  ნაწარმოებები და აუდიო
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => handleNavigate('practice')} className="hover:text-white transition">
-                  პრაქტიკა
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('library', { libraryTab: 'editing' })}
+                  className="hover:text-[#1D4632] transition"
+                >
+                  ტექსტის რედაქტირება
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => handleNavigate('exam')} className="hover:text-white transition">
-                  გამოცდის სიმულაცია
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('library', { libraryTab: 'terminology' })}
+                  className="hover:text-[#1D4632] transition"
+                >
+                  ტერმინოლოგია
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => handleNavigate('about')} className="hover:text-white transition">
-                  ჩვენ შესახებ
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('library', { libraryTab: 'comprehension' })}
+                  className="hover:text-[#1D4632] transition"
+                >
+                  ტექსტის გააზრება
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => handleNavigate('contact')} className="hover:text-white transition">
-                  კონტაქტი
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('exam')}
+                  className="hover:text-[#1D4632] transition"
+                >
+                  სრული სიმულაცია
                 </button>
               </li>
             </ul>
           </div>
 
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/60 mb-3">
-              ანგარიში
+          {/* Column 3: Quick-Access Buttons */}
+          <div className="md:col-span-3 space-y-2.5">
+            <p className="text-xs font-bold tracking-[0.14em] text-[#347653] mb-3.5">
+              სწრაფი წვდომა
             </p>
-            <ul className="space-y-2.5 text-sm text-white/85">
-              <li>
-                <button type="button" onClick={() => handleNavigate('profile')} className="hover:text-white transition">
-                  ჩემი პროფილი
-                </button>
-              </li>
-              {!user && (
-                <>
-                  <li>
-                    <button type="button" onClick={() => openAuth('login')} className="hover:text-white transition">
-                      შესვლა
-                    </button>
-                  </li>
-                  <li>
-                    <button type="button" onClick={() => openAuth('register')} className="hover:text-white transition">
-                      რეგისტრაცია
-                    </button>
-                  </li>
-                </>
-              )}
-              {user?.role === 'admin' && (
-                <li>
-                  <button type="button" onClick={() => handleNavigate('admin')} className="hover:text-white transition">
-                    ადმინისტრატორის პანელი
-                  </button>
-                </li>
-              )}
-            </ul>
+            <button
+              type="button"
+              onClick={() => handleNavigate('library', { libraryTab: 'works' })}
+              className="w-full rounded-xl border border-[#C6D8C3] bg-[#FFFDF7] px-4 py-2.5 text-left text-xs font-bold text-[#214C38] transition hover:border-[#347653] hover:bg-white tabular-nums"
+            >
+              ნაწარმოებები · {dashboard?.worksCount ?? 0}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate('exam')}
+              className="w-full rounded-xl border border-[#C6D8C3] bg-[#FFFDF7] px-4 py-2.5 text-left text-xs font-bold text-[#214C38] transition hover:border-[#347653] hover:bg-white tabular-nums"
+            >
+              გამოცდები · {dashboard?.examsCount ?? 0}
+            </button>
+            <button
+              type="button"
+              onClick={() => (user ? handleNavigate('profile') : openAuth('login'))}
+              className="w-full rounded-xl bg-[#347653] px-4 py-2.5 text-left text-xs font-bold text-white transition hover:bg-[#2B6345]"
+            >
+              {user ? 'ჩემი პროფილი' : 'შესვლა / რეგისტრაცია'}
+            </button>
+            {user?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => handleNavigate('admin')}
+                className="w-full rounded-xl border border-[#347653]/40 bg-[#DCECE0] px-4 py-2.5 text-left text-xs font-bold text-[#214C38] transition hover:bg-[#347653] hover:text-white"
+              >
+                ადმინისტრატორის პანელი
+              </button>
+            )}
           </div>
         </div>
-        <div className="border-t border-white/10">
-          <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 text-xs text-white/60">
+        <div className="border-t border-[#D1DFCE]">
+          <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 text-xs text-[#596B60]">
             © {new Date().getFullYear()} PREPEX · ქართული ენისა და ლიტერატურის საგანმანათლებლო პლატფორმა
           </div>
         </div>
@@ -502,7 +541,7 @@ export default function App() {
         }}
       />
 
-      {/* User's Favorite PIPO & Chat Widget (kept untouched in bottom-right!) */}
+      {/* Original PIPO AI Assistant Widget */}
       <PipoWidget user={user} onNavigate={handleNavigate} />
     </div>
   );

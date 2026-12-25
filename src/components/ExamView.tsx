@@ -13,6 +13,7 @@ import { apiRequest, formatDuration } from '../lib/api';
 import { QUESTION_TYPE_LABELS } from '../types/prepex';
 import type { AuthUser, ExamAttemptResult, ExamDetail, ExamSummary } from '../types/prepex';
 import { ExamSimulationRunner } from './ExamSimulationRunner';
+import { SectionSceneBanner } from './PrepexScenes';
 
 interface ExamViewProps {
   user: AuthUser | null;
@@ -588,22 +589,20 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
   // =========================================================================
   return (
     <div className="space-y-6 animate-prepex-in">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-editorial text-3xl font-bold text-[#214C38]">გამოცდის სიმულაცია</h1>
-          <p className="text-sm text-[#6E7A70] mt-1">
-            სრული სამნაწილიანი გამოცდა თანმიმდევრული ეტაპებით: რედაქტირება, ტექსტის გააზრება და თემა.
-          </p>
-        </div>
-
-        <div className="inline-flex rounded-xl bg-white border border-[#E1E2D7] p-1 gap-1 self-start">
+      <SectionSceneBanner
+        kicker="ეროვნული გამოცდის ფორმატი"
+        title="გამოცდის სიმულაცია"
+        description="სრული სამნაწილიანი გამოცდა თანმიმდევრული ეტაპებით: რედაქტირება, ტექსტის გააზრება და თემა."
+        theme="exam"
+      >
+        <div className="inline-flex rounded-xl bg-[#0B1F16]/85 border border-[#DDEBDD]/20 p-1 gap-1">
           <button
             type="button"
             onClick={() => setExamMode('simulation')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               examMode === 'simulation'
                 ? 'bg-[#347653] text-white'
-                : 'text-[#4A574D] hover:text-[#214C38]'
+                : 'text-[#DDEBDD]/80 hover:text-white'
             }`}
           >
             სრული სიმულაცია (3 ნაწილი)
@@ -611,16 +610,16 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
           <button
             type="button"
             onClick={() => setExamMode('legacy')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               examMode === 'legacy'
                 ? 'bg-[#347653] text-white'
-                : 'text-[#4A574D] hover:text-[#214C38]'
+                : 'text-[#DDEBDD]/80 hover:text-white'
             }`}
           >
             მოკლე ტესტები ({exams.length})
           </button>
         </div>
-      </div>
+      </SectionSceneBanner>
 
       {examMode === 'simulation' ? (
         <ExamSimulationRunner
