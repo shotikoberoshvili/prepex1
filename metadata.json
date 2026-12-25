@@ -1,0 +1,6 @@
+{
+  "name": "PREPEX",
+  "description": "ქართული ენისა და ლიტერატურის თანამედროვე საგანმანათლებლო პლატფორმა აბიტურიენტებისთვის: სასწავლო ბიბლიოთეკა, აუდიომასალები, გამოცდის სიმულაცია, სტრეკი და PIPO AI ასისტენტი.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

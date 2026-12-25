@@ -1,0 +1,496 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #F7F5EC;
+  --color-cream-soft: #FBF8F0;
+  --color-mint: #DDEBDD;
+  --color-mint-soft: #EBF3EB;
+  --color-brand: #347653;
+  --color-brand-dark: #214C38;
+  --color-brand-ink: #26372D;
+  --color-brand-muted: #778278;
+  --color-line: #E1E2D7;
+
+  --font-sans: "Noto Sans Georgian", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Noto Serif Georgian", Georgia, serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-cream);
+    color: var(--color-brand-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #F7F5EC;
+    color: #26372D;
+    overflow-x: hidden;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #347653;
+    outline-offset: 2px;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"].prepex-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: #D7E2D7;
+  outline: none;
+}
+
+input[type="range"].prepex-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #347653;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(33, 76, 56, 0.3);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].prepex-range::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+input[type="range"].prepex-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #347653;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(33, 76, 56, 0.3);
+  cursor: pointer;
+}
+
+/* ========================================================================= */
+/* PREPEX ANIMATED EDUCATIONAL UNIVERSE — KEYFRAMES (GPU-friendly)           */
+/* ========================================================================= */
+
+@keyframes prepexFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes prepexHeroRise {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes prepexStageEnter {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes prepexFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes prepexFloatAlt {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(8px) rotate(2.5deg);
+  }
+}
+
+@keyframes prepexDriftSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-3deg);
+  }
+  50% {
+    transform: translate3d(8px, -12px, 0) rotate(3deg);
+  }
+}
+
+@keyframes prepexDriftReverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(4deg);
+  }
+  50% {
+    transform: translate3d(-10px, 10px, 0) rotate(-4deg);
+  }
+}
+
+@keyframes prepexLetterOrbit {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) rotate(5deg);
+    opacity: 0.36;
+  }
+}
+
+@keyframes prepexGlowPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.045);
+  }
+}
+
+@keyframes prepexProgressSheen {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes prepexTimerPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(176, 58, 54, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(176, 58, 54, 0);
+  }
+}
+
+/* PIPO character organic animations */
+@keyframes pipoBlink {
+  0%, 44%, 48%, 94%, 98%, 100% {
+    transform: scaleY(1);
+  }
+  46%, 96% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes pipoTasselSway {
+  0%, 100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(9deg);
+  }
+}
+
+@keyframes pipoBreathe {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.018);
+  }
+}
+
+@keyframes pipoWingWave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-28deg);
+  }
+  40% {
+    transform: rotate(-10deg);
+  }
+  60% {
+    transform: rotate(-26deg);
+  }
+  80% {
+    transform: rotate(-8deg);
+  }
+}
+
+@keyframes pipoWingIdle {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-7deg);
+  }
+}
+
+@keyframes pipoWingIdleRight {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes pipoHop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(3px) scale(1.04, 0.95);
+  }
+  48% {
+    transform: translateY(-18px) scale(0.97, 1.04);
+  }
+  75% {
+    transform: translateY(2px) scale(1.02, 0.98);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pipoThinkTilt {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-5deg) translateY(-2px);
+  }
+}
+
+@keyframes pipoLoadGreet {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.92);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes prepexBubblePop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Utility classes */
+.animate-prepex-in {
+  animation: prepexFadeIn 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-prepex-hero {
+  animation: prepexHeroRise 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-prepex-stage {
+  animation: prepexStageEnter 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-prepex-float {
+  animation: prepexFloat 4.8s ease-in-out infinite;
+}
+
+.animate-prepex-float-alt {
+  animation: prepexFloatAlt 5.6s ease-in-out infinite;
+}
+
+.animate-prepex-drift {
+  animation: prepexDriftSlow 8.5s ease-in-out infinite;
+}
+
+.animate-prepex-drift-rev {
+  animation: prepexDriftReverse 9.5s ease-in-out infinite;
+}
+
+.animate-prepex-letter {
+  animation: prepexLetterOrbit 7.5s ease-in-out infinite;
+}
+
+.animate-prepex-glow {
+  animation: prepexGlowPulse 6s ease-in-out infinite;
+}
+
+.animate-prepex-sheen {
+  background-image: linear-gradient(
+    90deg,
+    #347653 0%,
+    #4E9970 50%,
+    #347653 100%
+  );
+  background-size: 200% 100%;
+  animation: prepexProgressSheen 3.2s linear infinite;
+}
+
+.animate-prepex-timer-warn {
+  animation: prepexTimerPulse 1.6s ease-in-out infinite;
+}
+
+.animate-pipo-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pipoBlink 4.6s ease-in-out infinite;
+}
+
+.animate-pipo-tassel {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: pipoTasselSway 3.4s ease-in-out infinite;
+}
+
+.animate-pipo-breathe {
+  animation: pipoBreathe 3.8s ease-in-out infinite;
+}
+
+.animate-pipo-wing-left {
+  transform-box: fill-box;
+  transform-origin: 90% 20%;
+  animation: pipoWingIdle 4.2s ease-in-out infinite;
+}
+
+.animate-pipo-wing-left-wave {
+  transform-box: fill-box;
+  transform-origin: 90% 20%;
+  animation: pipoWingWave 1.15s ease-in-out infinite;
+}
+
+.animate-pipo-wing-right {
+  transform-box: fill-box;
+  transform-origin: 10% 20%;
+  animation: pipoWingIdleRight 4.4s ease-in-out infinite;
+}
+
+.animate-pipo-hop {
+  animation: pipoHop 680ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-pipo-think {
+  animation: pipoThinkTilt 2.1s ease-in-out infinite;
+}
+
+.animate-pipo-load {
+  animation: pipoLoadGreet 750ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-prepex-bubble {
+  animation: prepexBubblePop 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Smooth hover lift for educational cards */
+.prepex-card-hover {
+  transition:
+    transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 260ms ease;
+}
+
+.prepex-card-hover:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 22px 42px -22px rgba(33, 76, 56, 0.36);
+}
+
+.prepex-btn-glow {
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 260ms ease,
+    background-color 220ms ease;
+}
+
+.prepex-btn-glow:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 32px -12px rgba(52, 118, 83, 0.58);
+}
+
+.prepex-btn-glow:active {
+  transform: translateY(0px) scale(0.985);
+}
+
+/* Accessibility: respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-prepex-in,
+  .animate-prepex-hero,
+  .animate-prepex-stage,
+  .animate-prepex-float,
+  .animate-prepex-float-alt,
+  .animate-prepex-drift,
+  .animate-prepex-drift-rev,
+  .animate-prepex-letter,
+  .animate-prepex-glow,
+  .animate-prepex-sheen,
+  .animate-prepex-timer-warn,
+  .animate-pipo-blink,
+  .animate-pipo-tassel,
+  .animate-pipo-breathe,
+  .animate-pipo-wing-left,
+  .animate-pipo-wing-left-wave,
+  .animate-pipo-wing-right,
+  .animate-pipo-hop,
+  .animate-pipo-think,
+  .animate-pipo-load,
+  .animate-prepex-bubble {
+    animation: none !important;
+  }
+
+  .prepex-card-hover:hover,
+  .prepex-btn-glow:hover {
+    transform: none !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

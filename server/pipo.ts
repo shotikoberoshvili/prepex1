@@ -1,0 +1,329 @@
+import { GoogleGenAI } from '@google/genai';
+import { db, getSetting } from './db.ts';
+
+export interface PipoAction {
+  label: string;
+  route: 'home' | 'library' | 'practice' | 'exam' | 'about' | 'contact' | 'profile' | 'admin';
+  workId?: string;
+  chapterId?: string;
+  componentKey?: string;
+}
+
+interface DetectedIntent {
+  intent: string;
+  actions: PipoAction[];
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+function normalizeText(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function detectIntent(rawMessage: string): DetectedIntent {
+  const norm = normalizeText(rawMessage);
+  const actions: PipoAction[] = [];
+
+  if (/(გამარჯ|სალამ|გაგიმარჯ|ჰაი|პიპოო|დილა მშვიდ|საღამო მშვიდ|gamarjob|salami|hai\b|rogor xar|ras shvebi)/.test(norm)) {
+    return { intent: 'greeting', actions: [] };
+  }
+  if (/(მადლობ|გაიხარ|საუკეთესო ხარ|madlob|gaixar)/.test(norm)) {
+    return { intent: 'thanks', actions: [] };
+  }
+  if (/(ნახვამდ|დროებით|აბა კარგ|მოგვიანებით|naxvamd|droebit)/.test(norm)) {
+    return { intent: 'farewell', actions: [] };
+  }
+  if (/(აუდიო|mp3|მოვუსმინ|ჩანაწერ|audio)/.test(norm)) {
+    actions.push({ label: 'სასწავლო მასალები', route: 'library' });
+    return { intent: 'audio_help', actions };
+  }
+  if (/(მასალ|შინაარს|ნაწარმოებ|ლიტერატურ|თავი|masal|shinaars|nacarmoeb|tavi)/.test(norm)) {
+    actions.push({ label: 'სასწავლო მასალები', route: 'library' });
+    return { intent: 'materials_lookup', actions };
+  }
+  if (/(პრაქტიკ|სავარჯიშ|რედაქტირ|გრამატიკ|praktik|savarjish|redaktir|gramatik)/.test(norm)) {
+    actions.push({ label: 'პრაქტიკა', route: 'practice' });
+    return { intent: 'practice_help', actions };
+  }
+  if (/(გამოცდ|სიმულაცი|ტესტ|ქულა|gamocd|test)/.test(norm)) {
+    actions.push({ label: 'გამოცდის სიმულაცია', route: 'exam' });
+    return { intent: 'exam_help', actions };
+  }
+  if (/(კონტაქტ|დაკავშირ|მისამართ|მოგვწერ|kontakt|dakavshir)/.test(norm)) {
+    actions.push({ label: 'კონტაქტი', route: 'contact' });
+    return { intent: 'contact_help', actions };
+  }
+  if (/(ჩვენ შესახებ|ვინ ხართ|პლატფორმის შესახებ|about)/.test(norm)) {
+    actions.push({ label: 'ჩვენ შესახებ', route: 'about' });
+    return { intent: 'about_help', actions };
+  }
+  if (/(პროფილ|სტრეკ|კალენდარ|პროგრეს|გამოსვლ|profil|streak|kalendar)/.test(norm)) {
+    actions.push({ label: 'ჩემი პროფილი', route: 'profile' });
+    return { intent: 'profile_streak', actions };
+  }
+  if (/(პაროლ|ვერ შევდ|არ იტვირთ|არ მუშაობ|გაიჭედ|შეცდომ|ტექნიკურ|დახმარებ|parol|daxmareb)/.test(norm)) {
+    return { intent: 'tech_support', actions: [] };
+  }
+  if (/(ეპითეტ|მეტაფორ|შედარებ|ჰიპერბოლ|ირონი|ალეგორი|სიმბოლ|თხზულებ|პუბლიცისტ|გრამატიკ)/.test(norm)) {
+    return { intent: 'literary_concept', actions: [] };
+  }
+  return { intent: 'general', actions: [] };
+}
+
+function scoreMatch(queryNorm: string, tokens: string[], haystack: string): number {
+  const hayNorm = normalizeText(haystack);
+  if (!hayNorm) return 0;
+  let score = 0;
+  if (queryNorm.length >= 3 && hayNorm.includes(queryNorm)) score += 6;
+  for (const tok of tokens) {
+    if (tok.length < 2) continue;
+    if (hayNorm.includes(tok)) {
+      score += tok.length >= 5 ? 3 : 1.5;
+    }
+  }
+  return score;
+}
+
+function buildKnowledgeContext(message: string, historyText: string): {
+  contextText: string;
+  matchedWorkActions: PipoAction[];
+} {
+  const combinedNorm = normalizeText(`${message} ${historyText}`);
+  const tokens = Array.from(new Set(combinedNorm.split(' ').filter((t) => t.length >= 2)));
+
+  // Source A & B & C from pipo_knowledge + pipo_categories
+  const kRows = db
+    .prepare(
+      `SELECT k.title, k.question_patterns, k.answer, k.keywords, c.name as category_name, c.source_type
+       FROM pipo_knowledge k
+       JOIN pipo_categories c ON c.id = k.category_id
+       WHERE k.is_active = 1`
+    )
+    .all() as Array<{
+    title: string;
+    question_patterns: string;
+    answer: string;
+    keywords: string;
+    category_name: string;
+    source_type: string;
+  }>;
+
+  const rankedKnowledge = kRows
+    .map((r) => ({
+      row: r,
+      score: scoreMatch(
+        normalizeText(message),
+        tokens,
+        `${r.title} ${r.question_patterns} ${r.keywords} ${r.answer}`
+      ),
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  const topKnowledge = rankedKnowledge
+    .filter((x) => x.score > 0)
+    .slice(0, 8)
+    .map((x) => x.row);
+
+  // Always include core PREPEX & conversation orientation even if zero keyword hit
+  const kbList = topKnowledge.length > 0 ? topKnowledge : kRows.slice(0, 6);
+
+  const convItems = kbList
+    .filter((x) => x.source_type === 'conversation')
+    .map((x) => `- [${x.title}] ${x.answer}`)
+    .join('\n');
+  const prepexItems = kbList
+    .filter((x) => x.source_type === 'prepex')
+    .map((x) => `- [${x.title}] ${x.answer}`)
+    .join('\n');
+  const studyKbItems = kbList
+    .filter((x) => x.source_type === 'study')
+    .map((x) => `- [${x.title}] ${x.answer}`)
+    .join('\n');
+
+  // Source C live study library (Works + Chapters + ChapterMaterials + Audio presence)
+  const works = db
+    .prepare('SELECT id, title, author, description FROM works WHERE is_published = 1 ORDER BY sort_order ASC, created_at ASC')
+    .all() as Array<{ id: string; title: string; author: string; description: string }>;
+
+  const chapters = db
+    .prepare(
+      `SELECT ch.id, ch.work_id, ch.title, ch.sort_order,
+              (SELECT COUNT(*) FROM audio_files af WHERE af.chapter_id = ch.id) as has_audio
+       FROM chapters ch
+       ORDER BY ch.sort_order ASC`
+    )
+    .all() as Array<{ id: string; work_id: string; title: string; sort_order: number; has_audio: number }>;
+
+  const matchedWorkActions: PipoAction[] = [];
+  const libraryOverviewLines: string[] = [];
+  const matchedMaterialSnippets: string[] = [];
+
+  for (const w of works) {
+    const wChapters = chapters.filter((c) => c.work_id === w.id);
+    libraryOverviewLines.push(
+      `- ნაწარმოები: „${w.title}“ (${w.author || 'ავტორი მითითებული არ არის'}) — თავები: ${
+        wChapters.length > 0
+          ? wChapters.map((c) => `${c.title}${c.has_audio ? ' [MP3]' : ''}`).join(', ')
+          : 'ჯერ არ არის დამატებული'
+      }`
+    );
+
+    const wScore = scoreMatch(normalizeText(message), tokens, `${w.title} ${w.author} ${w.description}`);
+    if (wScore >= 3) {
+      matchedWorkActions.push({
+        label: `გახსენი: ${w.title}`,
+        route: 'library',
+        workId: w.id,
+      });
+
+      const matRows = db
+        .prepare(
+          `SELECT ch.id as chapter_id, ch.title as chapter_title, cm.title as comp_title, cm.content
+           FROM chapter_materials cm
+           JOIN chapters ch ON ch.id = cm.chapter_id
+           WHERE ch.work_id = ? AND LENGTH(TRIM(cm.content)) > 0
+           ORDER BY ch.sort_order ASC
+           LIMIT 18`
+        )
+        .all(w.id) as Array<{
+        chapter_id: string;
+        chapter_title: string;
+        comp_title: string;
+        content: string;
+      }>;
+
+      for (const m of matRows) {
+        const snippet = m.content.slice(0, 500);
+        matchedMaterialSnippets.push(
+          `[${w.title} · ${m.chapter_title} · ${m.comp_title}]: ${snippet}`
+        );
+      }
+    }
+  }
+
+  const examDate = getSetting('exam_date', '');
+  const examTitle = getSetting('exam_title', 'ეროვნული გამოცდები');
+
+  const exams = db
+    .prepare('SELECT id, title, description FROM exams WHERE is_published = 1 ORDER BY sort_order ASC')
+    .all() as Array<{ id: string; title: string; description: string }>;
+
+  const practiceModules = db
+    .prepare('SELECT title, description FROM practice_modules WHERE is_published = 1 ORDER BY sort_order ASC')
+    .all() as Array<{ title: string; description: string }>;
+
+  const contextText = `
+=== A. საუბრის ცოდნის ბაზა ===
+${convItems || '(ზოგადი მეგობრული ქართული საუბარი)'}
+
+=== B. PREPEX-ის ცოდნის ბაზა ===
+${prepexItems || '(PREPEX პლატფორმის ძირითადი ნავიგაცია: მთავარი, პრაქტიკა, სასწავლო მასალები, გამოცდის სიმულაცია, ჩვენ შესახებ, კონტაქტი, ჩემი გვერდი.)'}
+გამოცდის თარიღი: ${examDate ? `${examDate} (${examTitle})` : 'ჯერ არ არის გამოქვეყნებული'}
+სასწავლო/პრაქტიკული მოდულები: ${practiceModules.map((p) => p.title).join('; ') || 'ჯერ არ არის დამატებული'}
+გამოქვეყნებული გამოცდები: ${exams.map((e) => e.title).join('; ') || 'ჯერ არ არის დამატებული'}
+
+=== C. სასწავლო ცოდნის ბაზა (ლექსიკონი და ადმინის ბიბლიოთეკა) ===
+${studyKbItems ? studyKbItems + '\n' : ''}
+PREPEX-ის ბიბლიოთეკაში არსებული ნაწარმოებები:
+${libraryOverviewLines.join('\n') || '(ბიბლიოთეკაში ნაწარმოებები ჯერ არ არის დამატებული)'}
+
+${matchedMaterialSnippets.length > 0 ? `შესაბამისი ამონარიდები ატვირთული მასალებიდან:\n${matchedMaterialSnippets.slice(0, 12).join('\n\n')}` : ''}
+`.trim();
+
+  return { contextText, matchedWorkActions: matchedWorkActions.slice(0, 2) };
+}
+
+export async function generatePipoReply(params: {
+  message: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  userName?: string | null;
+}): Promise<{
+  reply: string;
+  intent: string;
+  actions: PipoAction[];
+}> {
+  const ai = getGeminiClient();
+  if (!ai) {
+    throw new Error('PIPO AI სერვისი დროებით მიუწვდომელია: GEMINI_API_KEY არ არის მითითებული სერვერზე.');
+  }
+
+  const recentHistory = params.history.slice(-10);
+  const historyText = recentHistory
+    .filter((h) => h.role === 'user')
+    .slice(-3)
+    .map((h) => h.content)
+    .join(' ');
+
+  const detected = detectIntent(params.message);
+  const { contextText, matchedWorkActions } = buildKnowledgeContext(params.message, historyText);
+
+  const pipoStyle = getSetting(
+    'pipo_style',
+    'მეგობრული, მხარდამჭერი, გასაგები და აკადემიურად ზუსტი ქართული'
+  );
+  const pipoInstructions = getSetting(
+    'pipo_instructions',
+    'შენ ხარ PIPO — PREPEX-ის AI ვირტუალური ასისტენტი ქართული ენისა და ლიტერატურის მიმართულებით.'
+  );
+
+  const systemInstruction = `${pipoInstructions}
+
+საუბრის სტილი: ${pipoStyle}.
+${params.userName ? `მომხმარებლის სახელი: ${params.userName}.` : 'მომხმარებელი სტუმრის რეჟიმშია.'}
+
+მთავარი წესები:
+1. უპასუხე ყოველთვის ბუნებრივ, მეგობრულ და გამართულ ქართულ ენაზე (მაშინაც კი, თუ მომხმარებელი ლათინური ასოებით წერს, მაგ. "gamarjoba", "rogor xar", "sad aris masalebi", "madloba").
+2. გაითვალისწინე წინა საუბრის კონტექსტი — არ მოითხოვო მომხმარებლისგან იმის გამეორება, რაც უკვე ითქვა.
+3. კონკრეტულ ნაწარმოებებზე ან თავებზე პასუხისას დაეყრდენი ქვემოთ მოცემულ PREPEX-ის ბაზას. არ მოიგონო ციტატები, თავები ან ფაქტები, რომლებიც წყაროში არ არის.
+4. თუ კითხვა ტექნიკურ პრობლემას ეხება, ჯერ დააზუსტე დეტალი, შემდეგ შესთავაზე პრაქტიკული ნაბიჯები და საჭიროების შემთხვევაში ადმინისტრაციასთან დაკავშირება.
+5. თუ პასუხი ზუსტად არ იცი ან ინფორმაცია არ გაქვს, თქვი გულწრფელად და ნუ გამოიგონებ.
+6. პასუხი იყოს მოწესრიგებული, ლაკონიური და ადვილად წასაკითხი.
+
+${contextText}`;
+
+  const inputBlocks = [
+    ...recentHistory.map((h) =>
+      h.role === 'user'
+        ? { type: 'user_input' as const, content: [{ type: 'text' as const, text: h.content }] }
+        : { type: 'model_output' as const, content: [{ type: 'text' as const, text: h.content }] }
+    ),
+    { type: 'user_input' as const, content: [{ type: 'text' as const, text: params.message }] },
+  ];
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    input: inputBlocks,
+    system_instruction: systemInstruction,
+    generation_config: {
+      thinking_level: 'low',
+    },
+    store: false,
+  });
+
+  const reply = (interaction.output_text ?? '').trim();
+  if (!reply) {
+    throw new Error('PIPO-მ ცარიელი პასუხი დააბრუნა. გთხოვ სცადო თავიდან.');
+  }
+
+  const actionsMap = new Map<string, PipoAction>();
+  for (const a of [...matchedWorkActions, ...detected.actions]) {
+    actionsMap.set(`${a.route}:${a.workId ?? ''}:${a.label}`, a);
+  }
+
+  return {
+    reply,
+    intent: detected.intent,
+    actions: Array.from(actionsMap.values()).slice(0, 3),
+  };
+}
