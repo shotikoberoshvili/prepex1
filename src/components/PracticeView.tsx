@@ -209,12 +209,12 @@ export function PracticeView({
           )}
         </div>
 
-        <div className="rounded-3xl border border-[#E1E2D7] bg-white p-6 sm:p-8 space-y-6">
+        <div className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-8 space-y-5 sm:space-y-6">
           <div className="border-b border-[#ECEEE6] pb-4">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#347653]">
               პრაქტიკული სავარჯიშო
             </p>
-            <h1 className="mt-1 font-editorial text-2xl sm:text-3xl font-bold text-[#214C38]">
+            <h1 className="mt-1 font-editorial text-[clamp(1.25rem,4.8vw,1.875rem)] font-bold text-[#214C38]">
               {activeModule.title}
             </h1>
             {activeModule.description && (
@@ -387,7 +387,7 @@ export function PracticeView({
                   )}
 
                   {/* Prev / Next */}
-                  <div className="flex items-center justify-between pt-4 border-t border-[#ECEEE6]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-[#ECEEE6]">
                     <button
                       type="button"
                       disabled={currentIdx === 0}
@@ -469,7 +469,7 @@ export function PracticeView({
                 key={mod.id}
                 type="button"
                 onClick={() => openPracticeModule(mod)}
-                className={`group text-left h-full rounded-3xl border p-6 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_-20px_rgba(33,76,56,0.45)] flex flex-col justify-between ${
+                className={`group text-left h-full rounded-3xl border p-4 sm:p-6 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_-20px_rgba(33,76,56,0.45)] flex flex-col justify-between ${
                   isExam
                     ? 'border-[#214C38]/20 bg-gradient-to-br from-[#DDEBDD] to-[#F7F5EC]'
                     : 'border-[#E1E2D7] bg-white'

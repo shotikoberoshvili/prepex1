@@ -78,7 +78,7 @@ export function AboutView({ onNavigate }: AboutViewProps) {
           {pillars.map(({ icon: Icon, title, desc }) => (
             <div
               key={title}
-              className="rounded-3xl border border-[#E1E2D7] bg-white p-6 sm:p-7 space-y-3"
+              className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-7 space-y-3"
             >
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#DDEBDD] text-[#347653]">
                 <Icon className="h-6 w-6" />
@@ -90,7 +90,7 @@ export function AboutView({ onNavigate }: AboutViewProps) {
         </div>
       </section>
 
-      <section className="rounded-3xl border border-[#214C38]/15 bg-gradient-to-br from-[#DDEBDD] via-[#EAF2E8] to-[#FBF8F0] p-8 sm:p-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <section className="rounded-3xl border border-[#214C38]/15 bg-gradient-to-br from-[#DDEBDD] via-[#EAF2E8] to-[#FBF8F0] p-5 sm:p-10 flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-6">
         <div className="space-y-2 max-w-xl">
           <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#347653]">
             <Target size={15} /> ჩვენი მიზანი
@@ -105,7 +105,7 @@ export function AboutView({ onNavigate }: AboutViewProps) {
         <button
           type="button"
           onClick={() => onNavigate('exam')}
-          className="rounded-full bg-[#214C38] px-7 py-3.5 text-sm font-semibold text-white transition hover:bg-[#347653] shrink-0"
+          className="w-full sm:w-auto text-center rounded-full bg-[#214C38] px-7 py-3.5 text-sm font-semibold text-white transition hover:bg-[#347653] shrink-0"
         >
           სრული სიმულაცია
         </button>

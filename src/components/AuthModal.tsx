@@ -116,13 +116,13 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#214C38]/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#214C38]/45 backdrop-blur-[2px] overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="ავტორიზაცია PREPEX-ზე"
     >
-      <div className="w-full max-w-[440px] rounded-2xl bg-white border border-[#E1E2D7] shadow-xl overflow-hidden animate-prepex-in">
-        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-[#ECEEE6]">
+      <div className="w-full max-w-[440px] max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl bg-white border border-[#E1E2D7] shadow-xl animate-prepex-in">
+        <div className="flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-5 pb-3.5 sm:pb-4 border-b border-[#ECEEE6]">
           <div className="flex items-center gap-2.5">
             <PrepexLogo size={30} />
             <span className="font-bold tracking-tight text-[#214C38] text-lg">PREPEX</span>
@@ -137,7 +137,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
           </button>
         </div>
 
-        <div className="px-6 py-5">
+        <div className="px-4 sm:px-6 py-4 sm:py-5">
           {mode !== 'reset' && mode !== 'admin_setup' && (
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[#EEF4EC] mb-5">
               <button
@@ -214,7 +214,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {(mode === 'register' || mode === 'admin_setup') && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#4A574D] mb-1">სახელი</label>
                   <input

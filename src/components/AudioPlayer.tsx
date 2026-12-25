@@ -100,7 +100,7 @@ export function AudioPlayer({ audio, isAuthenticated }: AudioPlayerProps) {
   }
 
   return (
-    <div className="rounded-2xl bg-[#F7F5EC] border border-[#D3DFD2] p-5 mb-6">
+    <div className="rounded-2xl bg-[#F7F5EC] border border-[#D3DFD2] p-3.5 sm:p-5 mb-6">
       <audio
         ref={audioRef}
         src={audio.streamUrl}
@@ -226,7 +226,7 @@ export function AudioPlayer({ audio, isAuthenticated }: AudioPlayerProps) {
               step={0.05}
               value={muted ? 0 : volume}
               onChange={(e) => handleVolumeChange(Number(e.target.value))}
-              className="prepex-range w-20"
+              className="prepex-range w-16 sm:w-20"
               aria-label="ხმის რეგულირება"
             />
           </div>

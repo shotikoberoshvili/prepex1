@@ -124,40 +124,40 @@ export function ProfileView({
       </SectionSceneBanner>
 
       {/* Real Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
-        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-5">
-          <div className="text-xs text-[#6E7A70] flex items-center justify-between mb-2">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
+        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs text-[#6E7A70] flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
             <span>მიმდინარე სტრეკი</span>
-            <Flame size={15} className="text-[#B87318]" />
+            <Flame size={15} className="text-[#B87318] shrink-0" />
           </div>
-          <div className="text-2xl font-bold text-[#214C38]">{dashboard?.currentStreak ?? 0} დღე</div>
-          <div className="text-xs text-[#778278] mt-1">საუკეთესო: {dashboard?.bestStreak ?? 0}</div>
+          <div className="text-[clamp(1.15rem,4.5vw,1.5rem)] font-bold text-[#214C38]">{dashboard?.currentStreak ?? 0} დღე</div>
+          <div className="text-[11px] sm:text-xs text-[#778278] mt-1">საუკეთესო: {dashboard?.bestStreak ?? 0}</div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-5">
-          <div className="text-xs text-[#6E7A70] flex items-center justify-between mb-2">
+        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs text-[#6E7A70] flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
             <span>შესრულებული გამოცდები</span>
-            <ClipboardCheck size={15} className="text-[#347653]" />
+            <ClipboardCheck size={15} className="text-[#347653] shrink-0" />
           </div>
-          <div className="text-2xl font-bold text-[#214C38]">{dashboard?.attemptsCount ?? 0}</div>
-          <div className="text-xs text-[#778278] mt-1">
+          <div className="text-[clamp(1.15rem,4.5vw,1.5rem)] font-bold text-[#214C38]">{dashboard?.attemptsCount ?? 0}</div>
+          <div className="text-[11px] sm:text-xs text-[#778278] mt-1">
             საშუალო: {dashboard?.averagePercentage ?? 0}%
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-5">
-          <div className="text-xs text-[#6E7A70] mb-2">შესწავლილი კომპონენტები</div>
-          <div className="text-2xl font-bold text-[#214C38]">
+        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs text-[#6E7A70] mb-1.5 sm:mb-2">შესწავლილი კომპონენტები</div>
+          <div className="text-[clamp(1.15rem,4.5vw,1.5rem)] font-bold text-[#214C38]">
             {dashboard?.completedComponents ?? 0}
-            <span className="text-sm font-normal text-[#778278]"> / {dashboard?.totalComponents ?? 0}</span>
+            <span className="text-xs sm:text-sm font-normal text-[#778278]"> / {dashboard?.totalComponents ?? 0}</span>
           </div>
-          <div className="text-xs text-[#778278] mt-1">რეალური პროგრესი</div>
+          <div className="text-[11px] sm:text-xs text-[#778278] mt-1">რეალური პროგრესი</div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-5">
-          <div className="text-xs text-[#6E7A70] mb-2">აქტიური დღეები</div>
-          <div className="text-2xl font-bold text-[#214C38]">{dashboard?.activeDaysCount ?? 0}</div>
-          <div className="text-xs text-[#778278] mt-1">სამიზნე წელი: {user.targetYear}</div>
+        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-3.5 sm:p-5">
+          <div className="text-[11px] sm:text-xs text-[#6E7A70] mb-1.5 sm:mb-2">აქტიური დღეები</div>
+          <div className="text-[clamp(1.15rem,4.5vw,1.5rem)] font-bold text-[#214C38]">{dashboard?.activeDaysCount ?? 0}</div>
+          <div className="text-[11px] sm:text-xs text-[#778278] mt-1">სამიზნე წელი: {user.targetYear}</div>
         </div>
       </div>
 
@@ -180,7 +180,7 @@ export function ProfileView({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-[#4A574D] mb-1">სახელი</label>
               <input
@@ -290,8 +290,8 @@ export function ProfileView({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-5 shadow-xl">
-            <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#ECEEE6]">
+          <div className="w-full max-w-2xl max-h-[85dvh] overflow-y-auto rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-5 shadow-xl">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#ECEEE6]">
               <div>
                 <h3 className="font-editorial text-xl font-bold text-[#214C38]">
                   {attemptReview.examTitle}

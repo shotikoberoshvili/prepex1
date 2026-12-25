@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -8,6 +8,23 @@ import { formatGeorgianDate } from '../lib/api';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
+}
+
+function useIsMobile(maxWidth = 639): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= maxWidth : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia(`(max-width: ${maxWidth}px)`);
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, [maxWidth]);
+
+  return isMobile;
 }
 
 /* ========================================================================= */
@@ -125,7 +142,7 @@ export function PipoCosmosHeroStage({
   onTapPipo?: () => void;
 }) {
   return (
-    <div className="relative mx-auto w-full max-w-[980px] aspect-[16/7.2] min-h-[240px] sm:min-h-[300px] flex items-center justify-center select-none">
+    <div className="relative mx-auto w-full max-w-[980px] aspect-[16/7.2] min-h-[200px] sm:min-h-[300px] flex items-center justify-center select-none overflow-hidden sm:overflow-visible">
       <svg
         viewBox="0 0 980 420"
         className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
@@ -251,7 +268,7 @@ export function PipoCosmosHeroStage({
           viewBox="0 0 140 140"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          className="w-[180px] h-[180px] sm:w-[225px] sm:h-[225px] md:w-[252px] md:h-[252px] drop-shadow-[0_24px_38px_rgba(33,76,56,0.28)]"
+          className="w-[min(46vw,180px)] h-[min(46vw,180px)] sm:w-[225px] sm:h-[225px] md:w-[252px] md:h-[252px] drop-shadow-[0_24px_38px_rgba(33,76,56,0.28)]"
         >
           <path d="M42 86C24 88 12 97 4 111C18 109 30 105 46 99Z" fill="#E8C27A" fillOpacity="0.92" className="animate-prepex-flag" />
           <path d="M44 92C27 97 18 107 12 119C26 115 37 110 50 103Z" fill="#C98A2E" fillOpacity="0.82" className="animate-prepex-flag" />
@@ -427,9 +444,9 @@ export function ObservatoryPortholeScene({
       <div className="relative z-10 h-8 sm:h-10" />
 
       {/* Center Circular Window Framing Knowledge Globe */}
-      <div className="relative z-10 mx-auto flex w-full max-w-[1160px] flex-col items-center justify-center px-4 py-6">
+      <div className="relative z-10 mx-auto flex w-full max-w-[1160px] flex-col items-center justify-center px-3 sm:px-4 py-5 sm:py-6">
         <motion.div style={{ scale: windowScale }} className="relative flex items-center justify-center">
-          <div className="relative flex h-[300px] w-[300px] sm:h-[390px] sm:w-[390px] md:h-[440px] md:w-[440px] items-center justify-center rounded-full bg-gradient-to-br from-[#3E8560] via-[#347653] to-[#214C38] p-5 sm:p-7 shadow-[0_28px_70px_-20px_rgba(33,76,56,0.35)]">
+          <div className="relative flex h-[min(82vw,300px)] w-[min(82vw,300px)] sm:h-[390px] sm:w-[390px] md:h-[440px] md:w-[440px] items-center justify-center rounded-full bg-gradient-to-br from-[#3E8560] via-[#347653] to-[#214C38] p-4 sm:p-7 shadow-[0_28px_70px_-20px_rgba(33,76,56,0.35)]">
             <svg viewBox="0 0 480 480" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
               {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
                 const rad = (deg * Math.PI) / 180;
@@ -503,10 +520,10 @@ export function ObservatoryPortholeScene({
                 <CalendarClock className="h-4 w-4 shrink-0" />
                 <span>გამოცდამდე დარჩენილი დრო</span>
               </div>
-              <h2 className="font-editorial text-xl sm:text-2xl font-bold text-[#214C38] truncate">
+              <h2 className="font-editorial text-[clamp(1.15rem,4.5vw,1.5rem)] font-bold leading-snug text-[#214C38] break-words">
                 {examTitle || 'ეროვნული გამოცდები — ქართული ენა და ლიტერატურა'}
               </h2>
-              <p className="text-xs text-[#55695D] tabular-nums">
+              <p className="text-xs text-[#55695D] tabular-nums leading-relaxed">
                 {hasExamDate
                   ? `თარიღი: ${formatGeorgianDate(examDate)} · ${worksCount} ნაწარმოები · ${chaptersCount} თავი · ${audioCount} აუდიო`
                   : `${worksCount} ნაწარმოები · ${chaptersCount} თავი · ${audioCount} აუდიო`}
@@ -514,7 +531,7 @@ export function ObservatoryPortholeScene({
             </div>
 
             {hasExamDate ? (
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
+              <div className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3 w-full lg:w-auto shrink-0">
                 {[
                   { val: cDays, label: 'დღე' },
                   { val: cHours, label: 'საათი' },
@@ -523,12 +540,12 @@ export function ObservatoryPortholeScene({
                 ].map((unit) => (
                   <div
                     key={unit.label}
-                    className="flex min-w-[66px] sm:min-w-[74px] flex-col items-center rounded-2xl border border-[#CFDEC9] bg-[#EEF5EC] px-3 py-2.5"
+                    className="flex sm:min-w-[74px] flex-col items-center rounded-xl sm:rounded-2xl border border-[#CFDEC9] bg-[#EEF5EC] px-1.5 py-2 sm:px-3 sm:py-2.5"
                   >
-                    <span className="font-editorial text-2xl sm:text-3xl font-bold tabular-nums text-[#214C38]">
+                    <span className="font-editorial text-[clamp(1.2rem,5vw,1.875rem)] font-bold tabular-nums text-[#214C38] leading-tight">
                       {String(unit.val).padStart(2, '0')}
                     </span>
-                    <span className="text-[11px] font-medium text-[#4D6557]">{unit.label}</span>
+                    <span className="text-[10px] sm:text-[11px] font-medium text-[#4D6557]">{unit.label}</span>
                   </div>
                 ))}
               </div>
@@ -562,6 +579,7 @@ const PAPER_CLOUDS = [
 
 export function KineticManifestoScene() {
   const containerRef = useRef<HTMLElement | null>(null);
+  const isMobile = useIsMobile();
 
   useEffect(() => {
     const el = containerRef.current;
@@ -591,10 +609,12 @@ export function KineticManifestoScene() {
       );
 
       const clouds = el.querySelectorAll('.pixel-cloud-item');
+      const driftX = isMobile ? 16 : 48;
+      const driftY = isMobile ? 12 : 24;
       clouds.forEach((cloud, i) => {
         gsap.to(cloud, {
-          x: i % 2 === 0 ? 48 : -48,
-          y: i % 2 === 0 ? -24 : 24,
+          x: i % 2 === 0 ? driftX : -driftX,
+          y: i % 2 === 0 ? -driftY : driftY,
           ease: 'none',
           scrollTrigger: {
             trigger: el,
@@ -607,12 +627,12 @@ export function KineticManifestoScene() {
     }, el);
 
     return () => ctx.revert();
-  }, []);
+  }, [isMobile]);
 
   return (
     <section
       ref={containerRef}
-      className="notebook-bg-accent relative w-full min-h-[68vh] sm:min-h-[76vh] overflow-hidden flex items-center justify-center px-4 py-24 sm:px-6 border-b border-[#D5E1D4]"
+      className="notebook-bg-accent relative w-full min-h-[56vh] sm:min-h-[76vh] overflow-hidden flex items-center justify-center px-4 py-16 sm:py-24 sm:px-6 border-b border-[#D5E1D4]"
     >
       <StarFieldLayer className="opacity-50" light />
 
@@ -620,11 +640,11 @@ export function KineticManifestoScene() {
         <svg
           key={idx}
           viewBox="0 0 80 34"
-          className="pixel-cloud-item pointer-events-none absolute opacity-65 animate-prepex-pixel"
+          className="pixel-cloud-item pointer-events-none absolute opacity-60 sm:opacity-65 animate-prepex-pixel"
           style={{
             left: pc.left,
             top: pc.top,
-            width: `${pc.w}px`,
+            width: isMobile ? `${Math.round(pc.w * 0.65)}px` : `${pc.w}px`,
             animationDelay: pc.d,
           }}
           aria-hidden="true"
@@ -635,20 +655,20 @@ export function KineticManifestoScene() {
         </svg>
       ))}
 
-      <div className="relative z-10 max-w-4xl text-center space-y-2 sm:space-y-3">
-        <p className="font-editorial text-3xl sm:text-5xl lg:text-[4rem] font-bold leading-[1.2] tracking-tight text-[#213328]" style={{ textWrap: 'balance' }}>
-          <span className="manifesto-word inline-block mr-3">ყოველ</span>
-          <span className="manifesto-word inline-block mr-3">ახალ</span>
+      <div className="relative z-10 max-w-4xl text-center space-y-2 sm:space-y-3 px-1">
+        <p className="font-editorial text-[clamp(1.6rem,7vw,4rem)] font-bold leading-[1.22] tracking-tight text-[#213328]" style={{ textWrap: 'balance' }}>
+          <span className="manifesto-word inline-block mr-[0.26em]">ყოველ</span>
+          <span className="manifesto-word inline-block mr-[0.26em]">ახალ</span>
           <span className="manifesto-word inline-block">ნაბიჯზე</span>
         </p>
-        <p className="font-editorial text-3xl sm:text-5xl lg:text-[4rem] font-bold leading-[1.2] tracking-tight">
-          <span className="manifesto-word inline-block mr-3 text-[#347653]">ცოდნას</span>
+        <p className="font-editorial text-[clamp(1.6rem,7vw,4rem)] font-bold leading-[1.22] tracking-tight">
+          <span className="manifesto-word inline-block mr-[0.26em] text-[#347653]">ცოდნას</span>
           <span className="manifesto-word inline-block text-[#C98A2E]">აგროვებ</span>
         </p>
-        <p className="font-editorial text-3xl sm:text-5xl lg:text-[4rem] font-bold leading-[1.2] tracking-tight text-[#214C38]">
-          <span className="manifesto-word inline-block mr-3">და</span>
-          <span className="manifesto-word inline-block mr-3">არა</span>
-          <span className="manifesto-word inline-block mr-3 text-[#4B8E67]">მხოლოდ</span>
+        <p className="font-editorial text-[clamp(1.6rem,7vw,4rem)] font-bold leading-[1.22] tracking-tight text-[#214C38]">
+          <span className="manifesto-word inline-block mr-[0.26em]">და</span>
+          <span className="manifesto-word inline-block mr-[0.26em]">არა</span>
+          <span className="manifesto-word inline-block mr-[0.26em] text-[#4B8E67]">მხოლოდ</span>
           <span className="manifesto-word inline-block">ქულას.</span>
         </p>
       </div>
@@ -662,13 +682,22 @@ export function KineticManifestoScene() {
 
 export function MagicalCityAirshipScene() {
   const sectionRef = useRef<HTMLElement | null>(null);
+  const isMobile = useIsMobile();
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     offset: ['start end', 'end start'],
   });
 
-  const airshipX = useTransform(scrollYProgress, [0.08, 0.88], ['52vw', '-48vw']);
-  const airshipY = useTransform(scrollYProgress, [0.08, 0.5, 0.88], ['18px', '-24px', '-6px']);
+  const airshipX = useTransform(
+    scrollYProgress,
+    [0.08, 0.88],
+    isMobile ? ['24vw', '-24vw'] : ['52vw', '-48vw']
+  );
+  const airshipY = useTransform(
+    scrollYProgress,
+    [0.08, 0.5, 0.88],
+    isMobile ? ['10px', '-14px', '-2px'] : ['18px', '-24px', '-6px']
+  );
   const hillsFarY = useTransform(scrollYProgress, [0, 1], [30, -18]);
   const cityFrontY = useTransform(scrollYProgress, [0, 1], [14, -10]);
 
@@ -719,7 +748,7 @@ export function MagicalCityAirshipScene() {
       {/* Scroll-driven FLYING WINGED BOOK-AIRSHIP piloted by exact original PIPO! */}
       <motion.div
         style={{ x: airshipX, y: airshipY }}
-        className="pointer-events-none absolute top-[14%] sm:top-[16%] left-1/2 -translate-x-1/2 z-20 w-[330px] sm:w-[460px] md:w-[540px]"
+        className="pointer-events-none absolute top-[10%] sm:top-[16%] left-1/2 -translate-x-1/2 z-20 w-[min(80vw,310px)] sm:w-[460px] md:w-[540px]"
         aria-hidden="true"
       >
         <div className="animate-prepex-airship-bob">
@@ -884,10 +913,10 @@ export function MagicalCityAirshipScene() {
           whileInView={{ opacity: 1, scale: 1, y: 0 }}
           viewport={{ once: true, amount: 0.4 }}
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          className="absolute top-[12%] sm:top-[6%] left-[52%] -translate-x-1/2 z-20 max-w-[260px] sm:max-w-[300px]"
+          className="absolute -top-[18%] sm:top-[6%] inset-x-3 mx-auto sm:inset-x-auto sm:mx-0 sm:left-[52%] sm:-translate-x-1/2 z-20 max-w-[min(88vw,280px)] sm:max-w-[300px]"
         >
-          <div className="relative rounded-3xl bg-[#FFFDF7] px-5 py-3.5 text-center shadow-[0_14px_30px_rgba(33,76,56,0.18)] border-2 border-[#347653]">
-            <p className="font-editorial text-xs sm:text-sm font-bold leading-snug text-[#214C38]">
+          <div className="relative rounded-3xl bg-[#FFFDF7] px-4 py-3 sm:px-5 sm:py-3.5 text-center shadow-[0_14px_30px_rgba(33,76,56,0.18)] border-2 border-[#347653]">
+            <p className="font-editorial text-[clamp(0.76rem,3.1vw,0.875rem)] font-bold leading-snug text-[#214C38]">
               სულ მინდოდა, გამოცდისთვის მშვიდად მომემზადებინა!
             </p>
             <span
@@ -930,14 +959,14 @@ export function SectionSceneBanner({
   };
 
   return (
-    <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#2B6647] via-[#347653] to-[#468E65] px-6 py-9 sm:px-10 sm:py-11 text-white shadow-[0_20px_48px_-26px_rgba(33,76,56,0.45)] border border-[#2C6447]/30">
+    <section className="relative overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] bg-gradient-to-br from-[#2B6647] via-[#347653] to-[#468E65] px-4 py-6 sm:px-10 sm:py-11 text-white shadow-[0_20px_48px_-26px_rgba(33,76,56,0.45)] border border-[#2C6447]/30">
       <StarFieldLayer light={false} className="opacity-55" />
 
       {/* Soft cream-green botanical horizon silhouette */}
       <svg
         viewBox="0 0 1200 140"
         preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-20 w-full opacity-25"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 sm:h-20 w-full opacity-25"
         fill="none"
         aria-hidden="true"
       >
@@ -946,25 +975,57 @@ export function SectionSceneBanner({
 
       <span
         aria-hidden="true"
-        className="pointer-events-none font-editorial absolute right-32 top-1/2 -translate-y-1/2 text-[7.5rem] font-bold text-[#FAF8F1]/[0.12] select-none hidden md:block"
+        className="pointer-events-none font-editorial absolute right-4 bottom-2 sm:right-32 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 text-[4.5rem] sm:text-[7.5rem] leading-none font-bold text-[#FAF8F1]/[0.11] select-none"
       >
         {glyphMap[theme]}
       </span>
 
-      <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="max-w-2xl space-y-2.5">
-          <p className="text-xs font-semibold tracking-[0.16em] text-[#F9E7A8]">{kicker}</p>
-          <h1
-            className="font-editorial text-3xl sm:text-4xl font-bold leading-tight text-[#FFFDF7]"
-            style={{ textWrap: 'balance' }}
-          >
-            {title}
-          </h1>
-          <p className="text-sm sm:text-base leading-relaxed text-[#EDF6EE]">{description}</p>
-          {children && <div className="pt-3">{children}</div>}
+      <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+        <div className="max-w-2xl space-y-2 sm:space-y-2.5 min-w-0">
+          <div className="flex items-start justify-between gap-3 sm:block">
+            <div className="space-y-1.5 sm:space-y-2.5 min-w-0">
+              <p className="text-[11px] sm:text-xs font-semibold tracking-[0.16em] text-[#F9E7A8]">{kicker}</p>
+              <h1
+                className="font-editorial text-[clamp(1.4rem,5.2vw,2.25rem)] font-bold leading-tight text-[#FFFDF7] break-words"
+                style={{ textWrap: 'balance' }}
+              >
+                {title}
+              </h1>
+            </div>
+            {/* Compact PIPO cameo visible on mobile so mascot presence stays consistent */}
+            <div className="flex sm:hidden shrink-0 items-center justify-center">
+              <div className="animate-prepex-float relative flex h-12 w-12 items-center justify-center rounded-full bg-[#FFFDF7]/20 ring-1 ring-[#FFFDF7]/35">
+                <svg width="40" height="40" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                  <circle cx="32" cy="32" r="29" fill="#46604B" />
+                  <circle cx="32" cy="32" r="25.5" fill="#506D56" stroke="#77947C" strokeWidth="1" strokeOpacity="0.45" />
+                  <path d="M19 22L23 14L28 19" fill="#2C3E30" />
+                  <path d="M45 22L41 14L36 19" fill="#2C3E30" />
+                  <ellipse cx="32" cy="35" rx="17" ry="16" fill="#F4F7F4" />
+                  <path d="M32 10L48 16L32 22L16 16L32 10Z" fill="#2C3E30" />
+                  <g className="animate-pipo-tassel">
+                    <path d="M46 16.5V24" stroke="#E8C27A" strokeWidth="2" strokeLinecap="round" />
+                    <circle cx="46" cy="24.5" r="1.8" fill="#E8C27A" />
+                  </g>
+                  <circle cx="25.5" cy="33" r="6" fill="#FFFFFF" stroke="#46604B" strokeWidth="2" />
+                  <circle cx="38.5" cy="33" r="6" fill="#FFFFFF" stroke="#46604B" strokeWidth="2" />
+                  <line x1="31.5" y1="33" x2="32.5" y2="33" stroke="#46604B" strokeWidth="2" />
+                  <g className="animate-pipo-blink">
+                    <circle cx="26" cy="33" r="2.5" fill="#1F2D22" />
+                    <circle cx="38" cy="33" r="2.5" fill="#1F2D22" />
+                    <circle cx="26.9" cy="32.1" r="0.8" fill="#FFFFFF" />
+                    <circle cx="38.9" cy="32.1" r="0.8" fill="#FFFFFF" />
+                  </g>
+                  <path d="M29.5 38.5L32 42.5L34.5 38.5L32 37.5L29.5 38.5Z" fill="#C98A2E" />
+                  <path d="M23 47C26 49.5 38 49.5 41 47" stroke="#A5BAA8" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </div>
+            </div>
+          </div>
+          <p className="text-[clamp(0.84rem,3vw,1rem)] leading-relaxed text-[#EDF6EE]">{description}</p>
+          {children && <div className="pt-2 sm:pt-3">{children}</div>}
         </div>
 
-        {/* Exact original PIPO cameo */}
+        {/* Exact original PIPO cameo on tablet & desktop */}
         <div className="hidden sm:flex shrink-0 items-center justify-center">
           <div className="animate-prepex-float relative flex h-24 w-24 items-center justify-center rounded-full bg-[#FFFDF7]/20 ring-1 ring-[#FFFDF7]/35">
             <svg width="78" height="78" viewBox="0 0 64 64" fill="none" aria-hidden="true">

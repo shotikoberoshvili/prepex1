@@ -155,7 +155,7 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
           <ArrowLeft size={16} /> ყველა გამოცდა
         </button>
 
-        <section className="rounded-2xl bg-white border border-[#E1E2D7] p-6 sm:p-8">
+        <section className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-8">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div>
               <div className="text-xs font-medium text-[#347653] mb-1">სიმულაციის შედეგი</div>
@@ -208,8 +208,8 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
 
         {/* Per-Question Detailed Explanations */}
         <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-lg text-[#214C38]">პასუხების განხილვა და განმარტებები</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-base sm:text-lg text-[#214C38]">პასუხების განხილვა და განმარტებები</h2>
             <button
               type="button"
               onClick={() => activeExam && selectExam(activeExam.id)}
@@ -225,7 +225,7 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
             return (
               <div
                 key={ans.questionId}
-                className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-4"
+                className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="text-xs text-[#6E7A70] tabular-nums">
@@ -288,9 +288,9 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
                       return (
                         <div
                           key={opt.id}
-                          className={`rounded-xl border px-4 py-2.5 text-sm flex items-center justify-between gap-3 ${cls}`}
+                          className={`rounded-xl border px-3.5 py-2.5 text-sm flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 ${cls}`}
                         >
-                          <span>{opt.label}</span>
+                          <span className="min-w-0 break-words">{opt.label}</span>
                           <span className="text-xs whitespace-nowrap shrink-0">
                             {correct && picked
                               ? 'სწორი · არჩეული'
@@ -334,7 +334,7 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
           <ArrowLeft size={16} /> ყველა გამოცდა
         </button>
 
-        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-7 sm:p-8 space-y-5">
+        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-5 sm:p-8 space-y-5">
           <div className="text-xs font-medium text-[#347653] tabular-nums">
             {activeExam.questionCount} დავალება · {activeExam.totalPoints} ქულა
             {activeExam.timeLimitMinutes > 0 ? ` · ${activeExam.timeLimitMinutes} წუთი` : ' · დროის ლიმიტის გარეშე'}
@@ -595,11 +595,11 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
         description="სრული სამნაწილიანი გამოცდა თანმიმდევრული ეტაპებით: რედაქტირება, ტექსტის გააზრება და თემა."
         theme="exam"
       >
-        <div className="inline-flex rounded-xl bg-[#0B1F16]/85 border border-[#DDEBDD]/20 p-1 gap-1">
+        <div className="flex flex-col min-[380px]:flex-row sm:inline-flex w-full sm:w-auto rounded-xl bg-[#0B1F16]/85 border border-[#DDEBDD]/20 p-1 gap-1">
           <button
             type="button"
             onClick={() => setExamMode('simulation')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+            className={`flex-1 sm:flex-none px-3 py-2 rounded-lg text-xs font-semibold text-center whitespace-normal sm:whitespace-nowrap transition-colors ${
               examMode === 'simulation'
                 ? 'bg-[#347653] text-white'
                 : 'text-[#DDEBDD]/80 hover:text-white'
@@ -610,7 +610,7 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
           <button
             type="button"
             onClick={() => setExamMode('legacy')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+            className={`flex-1 sm:flex-none px-3 py-2 rounded-lg text-xs font-semibold text-center whitespace-normal sm:whitespace-nowrap transition-colors ${
               examMode === 'legacy'
                 ? 'bg-[#347653] text-white'
                 : 'text-[#DDEBDD]/80 hover:text-white'

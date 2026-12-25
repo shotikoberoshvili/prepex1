@@ -143,7 +143,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col notebook-bg text-[#213328]">
       {/* Clean Warm-Ivory Sticky Navbar */}
       <header className="sticky top-0 z-40 border-b border-[#D6E1D5] bg-[#FAF8F1]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 gap-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-3 sm:px-6 gap-3 sm:gap-6">
           {/* Brand Lockup — exact existing PREPEX logo */}
           <button
             type="button"
@@ -243,7 +243,7 @@ export default function App() {
 
         {/* Mobile Menu Drawer */}
         {mobileMenuOpen && (
-          <div className="border-t border-[#D6E1D5] bg-[#FAF8F1] px-4 pb-4 lg:hidden animate-prepex-in">
+          <div className="border-t border-[#D6E1D5] bg-[#FAF8F1] px-4 pb-4 max-h-[calc(100dvh-4rem)] overflow-y-auto lg:hidden animate-prepex-in">
             <nav className="flex flex-col py-2 space-y-1">
               {navItems.map((item) => (
                 <button
@@ -316,7 +316,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className={`flex-1 w-full ${isHome ? '' : 'mx-auto max-w-7xl px-4 py-8 sm:px-6 pb-20'}`}>
+      <main className={`flex-1 w-full ${isHome ? '' : 'mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-8 pb-24 sm:pb-20'}`}>
         {route === 'home' && (
           <DashboardView
             user={user}
@@ -394,7 +394,7 @@ export default function App() {
           aria-hidden="true"
           className="pointer-events-none absolute -top-28 right-12 h-72 w-72 rounded-full bg-[#B9DEC2]/45 blur-3xl"
         />
-        <div className="relative mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-12">
+        <div className="relative mx-auto grid max-w-7xl gap-8 sm:gap-10 px-4 py-10 sm:py-14 sm:px-6 md:grid-cols-12">
           {/* Brand Summary */}
           <div className="md:col-span-4 space-y-4">
             <div className="flex items-center gap-2.5">
@@ -412,9 +412,9 @@ export default function App() {
               <a
                 href="mailto:infoprepex@gmail.com"
                 aria-label="ელ. ფოსტა: infoprepex@gmail.com"
-                className="inline-flex items-center gap-2 rounded-xl border border-[#C9D9C6] bg-[#FFFDF7] px-3.5 py-2 text-xs font-medium text-[#214C38] transition hover:border-[#347653] hover:bg-white"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#C9D9C6] bg-[#FFFDF7] px-3.5 py-2 text-xs font-medium text-[#214C38] transition hover:border-[#347653] hover:bg-white break-all"
               >
-                <Mail size={14} />
+                <Mail size={14} className="shrink-0" />
                 <span>infoprepex@gmail.com</span>
               </a>
               <a

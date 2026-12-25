@@ -281,18 +281,18 @@ export function LibraryView({
         </div>
 
         {/* Chapter Header */}
-        <div className="rounded-2xl bg-white border border-[#E1E2D7] px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
+        <div className="rounded-2xl bg-white border border-[#E1E2D7] px-4 py-4 sm:px-6 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
             <div className="text-xs text-[#6E7A70] mb-1">
               {selectedChapter.workAuthor ? `${selectedChapter.workAuthor} · ` : ''}
               {selectedChapter.workTitle}
             </div>
-            <h1 className="font-editorial text-2xl sm:text-[28px] font-bold text-[#214C38]">
+            <h1 className="font-editorial text-[clamp(1.25rem,4.5vw,1.75rem)] font-bold text-[#214C38] break-words">
               {selectedChapter.title}
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {selectedChapter.prevChapter && (
               <button
                 type="button"
@@ -375,7 +375,7 @@ export function LibraryView({
           </nav>
 
           {/* Content Panel */}
-          <article className="lg:col-span-8 xl:col-span-9 rounded-2xl bg-white border border-[#E1E2D7] p-6 sm:p-8 min-h-[420px]">
+          <article className="lg:col-span-8 xl:col-span-9 rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-8 min-h-[360px] sm:min-h-[420px]">
             <div className="flex flex-wrap items-start justify-between gap-4 pb-5 mb-6 border-b border-[#ECEEE6]">
               <div>
                 <div className="text-xs font-medium text-[#347653] tabular-nums mb-1">
@@ -602,7 +602,7 @@ export function LibraryView({
 
       {/* Distinct Section Switcher Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#E9EFE6] overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#E9EFE6] overflow-x-auto no-scrollbar max-w-full">
           {tabDefs.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -789,7 +789,7 @@ export function LibraryView({
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between text-xs pt-3 border-t border-[#ECEEE6] tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-3 border-t border-[#ECEEE6] tabular-nums">
                     <span className="text-[#6E7A70]">
                       {isEdit
                         ? `${item.elementCount} შეცდომის განმარტება`

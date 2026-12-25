@@ -155,7 +155,7 @@ export function DashboardView({
               <p className="text-xs font-bold tracking-[0.18em] text-[#347653]">
                 შენი პროგრესი
               </p>
-              <h2 className="font-editorial text-2xl sm:text-4xl font-bold text-[#214C38]">
+              <h2 className="font-editorial text-[clamp(1.35rem,4.5vw,2.25rem)] font-bold text-[#214C38] leading-snug">
                 ყოველდღიური სტრეკი და აქტივობა
               </h2>
             </div>
@@ -172,31 +172,31 @@ export function DashboardView({
 
           <div className="grid gap-6 lg:grid-cols-12 items-start">
             <div className="lg:col-span-7 space-y-5">
-              <div className="grid grid-cols-3 gap-3 sm:gap-4 tabular-nums">
-                <div className="paper-card rounded-2xl p-4 sm:p-5">
-                  <div className="flex items-center justify-between text-xs text-[#596D61] mb-1.5">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-4 tabular-nums">
+                <div className="paper-card rounded-2xl p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#596D61] mb-1 sm:mb-1.5">
                     <span>სტრეკი</span>
-                    <Flame className="h-4 w-4 text-[#C98A2E]" />
+                    <Flame className="h-4 w-4 text-[#C98A2E] shrink-0" />
                   </div>
-                  <div className="font-editorial text-2xl sm:text-3xl font-bold text-[#214C38]">
+                  <div className="font-editorial text-[clamp(1.2rem,4.2vw,1.875rem)] font-bold text-[#214C38] leading-tight">
                     {d?.currentStreak ?? 0} დღე
                   </div>
                 </div>
-                <div className="paper-card rounded-2xl p-4 sm:p-5">
-                  <div className="flex items-center justify-between text-xs text-[#596D61] mb-1.5">
+                <div className="paper-card rounded-2xl p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#596D61] mb-1 sm:mb-1.5">
                     <span>დღეს</span>
-                    <TrendingUp className="h-4 w-4 text-[#347653]" />
+                    <TrendingUp className="h-4 w-4 text-[#347653] shrink-0" />
                   </div>
-                  <div className="font-editorial text-2xl sm:text-3xl font-bold text-[#214C38]">
+                  <div className="font-editorial text-[clamp(1.2rem,4.2vw,1.875rem)] font-bold text-[#214C38] leading-tight">
                     {d?.todayActions ?? 0}
                   </div>
                 </div>
-                <div className="paper-card rounded-2xl p-4 sm:p-5">
-                  <div className="flex items-center justify-between text-xs text-[#596D61] mb-1.5">
+                <div className="paper-card rounded-2xl p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-[#596D61] mb-1 sm:mb-1.5">
                     <span>გამოცდები</span>
-                    <ClipboardCheck className="h-4 w-4 text-[#347653]" />
+                    <ClipboardCheck className="h-4 w-4 text-[#347653] shrink-0" />
                   </div>
-                  <div className="font-editorial text-2xl sm:text-3xl font-bold text-[#214C38]">
+                  <div className="font-editorial text-[clamp(1.2rem,4.2vw,1.875rem)] font-bold text-[#214C38] leading-tight">
                     {user ? d?.attemptsCount ?? 0 : d?.examsCount ?? 0}
                   </div>
                 </div>

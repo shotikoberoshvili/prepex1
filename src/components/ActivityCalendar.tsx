@@ -75,7 +75,7 @@ export function ActivityCalendar({ days, currentStreak, bestStreak, compact = fa
   }
 
   return (
-    <div className={`paper-card rounded-3xl ${compact ? 'p-5' : 'p-6'}`}>
+    <div className={`paper-card rounded-3xl ${compact ? 'p-4 sm:p-5' : 'p-4 sm:p-6'}`}>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h3 className="font-semibold text-[#214C38] text-base">სასწავლო კალენდარი</h3>
@@ -97,7 +97,7 @@ export function ActivityCalendar({ days, currentStreak, bestStreak, compact = fa
           >
             <ChevronLeft size={16} />
           </button>
-          <span className="text-sm font-medium text-[#214C38] min-w-[122px] text-center">
+          <span className="text-xs sm:text-sm font-medium text-[#214C38] min-w-[100px] sm:min-w-[122px] text-center">
             {MONTH_NAMES[viewMonth]} {viewYear}
           </span>
           <button
@@ -113,7 +113,7 @@ export function ActivityCalendar({ days, currentStreak, bestStreak, compact = fa
 
       <div className="grid grid-cols-7 gap-1 text-center mb-1.5">
         {WEEKDAYS.map((w) => (
-          <div key={w} className="text-[11px] font-medium text-[#778278] py-1">
+          <div key={w} className="text-[10px] sm:text-[11px] font-medium text-[#778278] py-1">
             {w}
           </div>
         ))}
@@ -121,7 +121,7 @@ export function ActivityCalendar({ days, currentStreak, bestStreak, compact = fa
 
       <div className="grid grid-cols-7 gap-1">
         {calendarCells.map((cell, idx) => {
-          if (!cell) return <div key={`e-${idx}`} className="h-9" />;
+          if (!cell) return <div key={`e-${idx}`} className="h-8 sm:h-9" />;
           const act = dayMap.get(cell.dateKey);
           const isToday = cell.dateKey === todayKey;
           const active = Boolean(act && act.actionCount > 0);
@@ -132,7 +132,7 @@ export function ActivityCalendar({ days, currentStreak, bestStreak, compact = fa
               key={cell.dateKey}
               type="button"
               onClick={() => setSelectedDay(act ?? { date: cell.dateKey, actionCount: 0, actionsSummary: [] })}
-              className={`h-9 rounded-lg text-xs tabular-nums transition-colors flex flex-col items-center justify-center relative ${
+              className={`h-8 sm:h-9 rounded-lg text-[11px] sm:text-xs tabular-nums transition-colors flex flex-col items-center justify-center relative ${
                 active
                   ? 'bg-[#347653] text-white font-semibold hover:bg-[#214C38]'
                   : isToday

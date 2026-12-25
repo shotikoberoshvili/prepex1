@@ -54,7 +54,7 @@ export function ContactView({ user, onNavigate }: ContactViewProps) {
       />
 
       <div className="grid gap-6 lg:grid-cols-12 items-start">
-        <div className="lg:col-span-7 rounded-3xl border border-[#E1E2D7] bg-white p-6 sm:p-8">
+        <div className="lg:col-span-7 rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-8">
           {sent ? (
             <div className="py-10 text-center space-y-4">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#EAF5EF] text-[#266349]">
@@ -145,7 +145,7 @@ export function ContactView({ user, onNavigate }: ContactViewProps) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center gap-2 rounded-full bg-[#347653] px-7 py-3 text-sm font-semibold text-white transition hover:bg-[#214C38] disabled:opacity-50"
+                className="w-full sm:w-auto justify-center inline-flex items-center gap-2 rounded-full bg-[#347653] px-7 py-3 text-sm font-semibold text-white transition hover:bg-[#214C38] disabled:opacity-50"
               >
                 <Send size={15} />
                 {submitting ? 'იგზავნება...' : 'გაგზავნა'}

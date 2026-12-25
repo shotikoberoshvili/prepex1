@@ -218,7 +218,7 @@ function RootDiorama({ type }: { type: Exclude<RootSectionKey, 'works'> }) {
           <rect width="106" height="122" rx="14" fill="#FFFDF7" stroke="#75B891" strokeWidth="2.2" />
           <circle cx="53" cy="46" r="17" fill="#E8C27A" />
           <circle cx="62" cy="42" r="14" fill="#FFFDF7" />
-          <text x="53" y="92" textAnchor="middle" fill="#214C38" fontSize="13" fontWeight="700">მეტაფორა</text>
+          <text x="53" y="92" textAnchor="middle" fill="#214C38" fontSize="14" fontWeight="700">მეტაფორა</text>
           <rect x="24" y="102" width="58" height="4" rx="2" fill="#75B891" />
         </g>
 
@@ -232,7 +232,7 @@ function RootDiorama({ type }: { type: Exclude<RootSectionKey, 'works'> }) {
           <line x1="30" y1="42" x2="38" y2="56" stroke="#347653" strokeWidth="1.6" />
           <line x1="82" y1="42" x2="74" y2="56" stroke="#347653" strokeWidth="1.6" />
           <line x1="82" y1="42" x2="90" y2="56" stroke="#347653" strokeWidth="1.6" />
-          <text x="56" y="96" textAnchor="middle" fill="#214C38" fontSize="13.5" fontWeight="700">შედარება</text>
+          <text x="56" y="96" textAnchor="middle" fill="#214C38" fontSize="14.5" fontWeight="700">შედარება</text>
           <rect x="24" y="106" width="64" height="4.5" rx="2.2" fill="#347653" opacity="0.65" />
         </g>
 
@@ -242,7 +242,7 @@ function RootDiorama({ type }: { type: Exclude<RootSectionKey, 'works'> }) {
           <circle cx="46" cy="48" r="2.2" fill="#213328" />
           <circle cx="60" cy="48" r="2.2" fill="#213328" />
           <path d="M48 56C51 59 55 59 58 56" stroke="#213328" strokeWidth="1.8" strokeLinecap="round" />
-          <text x="53" y="94" textAnchor="middle" fill="#214C38" fontSize="12" fontWeight="700">გაპიროვნება</text>
+          <text x="53" y="94" textAnchor="middle" fill="#214C38" fontSize="13.5" fontWeight="700">გაპიროვნება</text>
           <rect x="22" y="104" width="62" height="4" rx="2" fill="#E8C27A" />
         </g>
 
@@ -304,10 +304,10 @@ function RootDiorama({ type }: { type: Exclude<RootSectionKey, 'works'> }) {
         <PipoExactMini x={332} y={114} scale={0.96} />
       </g>
 
-      <g transform="translate(236 42)">
-        <rect width="88" height="34" rx="14" fill="#FFFDF7" stroke="#347653" strokeWidth="2" />
-        <text x="44" y="21" textAnchor="middle" fill="#214C38" fontSize="12" fontWeight="700">წარმატება!</text>
-        <path d="M68 34L78 44L78 32Z" fill="#FFFDF7" />
+      <g transform="translate(230 40)">
+        <rect width="98" height="36" rx="14" fill="#FFFDF7" stroke="#347653" strokeWidth="2" />
+        <text x="49" y="23" textAnchor="middle" fill="#214C38" fontSize="13.5" fontWeight="700">წარმატება!</text>
+        <path d="M74 36L84 46L84 34Z" fill="#FFFDF7" />
       </g>
     </svg>
   );
@@ -469,15 +469,15 @@ export function RootsOfKnowledgeTree({
                     </div>
                   </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-6 sm:p-7 gap-5">
+                  <div className="flex flex-1 flex-col justify-between p-4 sm:p-7 gap-4 sm:gap-5">
                     <div>
                       <p className="text-xs font-bold tracking-[0.14em]" style={{ color: r.color }}>
                         {r.subtitle}
                       </p>
-                      <h3 className="font-editorial mt-1.5 text-2xl sm:text-[1.75rem] font-bold text-[#214C38]">
+                      <h3 className="font-editorial mt-1.5 text-[clamp(1.25rem,4.5vw,1.75rem)] font-bold text-[#214C38]">
                         {r.title}
                       </h3>
-                      <p className="mt-2.5 text-sm leading-relaxed text-[#4C5F53]">
+                      <p className="mt-2 sm:mt-2.5 text-sm leading-relaxed text-[#4C5F53]">
                         {r.description}
                       </p>
                     </div>
@@ -489,7 +489,7 @@ export function RootsOfKnowledgeTree({
                         onClick={() => openRoot(r.key)}
                         onFocus={() => setActiveRoot(r.key)}
                         onBlur={() => setActiveRoot(null)}
-                        className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer"
                         style={{
                           backgroundColor: isHot ? r.color : '#EAF3E8',
                           color: isHot ? '#FFFFFF' : '#214C38',
@@ -520,26 +520,26 @@ export function RootsOfKnowledgeTree({
               onClick={() => openRoot('works')}
               onFocus={() => setActiveRoot('works')}
               onBlur={() => setActiveRoot(null)}
-              className="paper-card w-full group flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl p-6 text-left transition-all duration-300 hover:border-[#347653]"
+              className="paper-card w-full group flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl p-4 sm:p-6 text-left transition-all duration-300 hover:border-[#347653]"
             >
-              <div className="flex items-start gap-4">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#DCECE0] border border-[#BBD4BF] text-[#214C38]">
+              <div className="flex items-start gap-3 sm:gap-4 min-w-0">
+                <span className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl bg-[#DCECE0] border border-[#BBD4BF] text-[#214C38]">
                   <BookOpen size={22} />
                 </span>
-                <div>
+                <div className="min-w-0">
                   <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#347653]">
                     <Sparkles size={12} />
                     ცენტრალური მთავარი ფესვი
                   </p>
-                  <h3 className="font-editorial mt-0.5 text-xl sm:text-2xl font-bold text-[#214C38]">
+                  <h3 className="font-editorial mt-0.5 text-[clamp(1.15rem,4.2vw,1.5rem)] font-bold text-[#214C38]">
                     სასწავლო მასალები და ნაწარმოებები
                   </h3>
-                  <p className="mt-1 text-xs sm:text-sm text-[#4F6256]">
+                  <p className="mt-1 text-xs sm:text-sm text-[#4F6256] leading-relaxed">
                     {worksCount} ნაწარმოები · {chaptersCount} თავი · {audioCount} აუდიოტექსტი — 9-კომპონენტიანი ანალიზი ერთ სივრცეში.
                   </p>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#347653] px-5 py-3 text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 transition group-hover:bg-[#214C38]">
+              <span className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#347653] px-5 py-3 text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 transition group-hover:bg-[#214C38]">
                 ბიბლიოთეკის გახსნა
                 <ArrowUpRight size={15} />
               </span>

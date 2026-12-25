@@ -352,15 +352,46 @@ export function UnifiedMagicalTree({
 
       const updateStageSize = () => {
         stageW = section.clientWidth || window.innerWidth;
-        stageH = section.clientHeight || Math.max(540, window.innerHeight - 64);
+        stageH = section.clientHeight || Math.max(460, window.innerHeight - 64);
         lastCamTf = '';
       };
 
+      const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
       const applyPose = () => {
         // 1. GPU-composited camera transform (zero SVG viewBox re-rasterization!)
-        const scale = Math.max(stageW / pose.vw, stageH / pose.vh);
-        const focusX = stageW < 640 && pose.prog > 0.35 && pose.prog < 0.62 ? pose.vx + pose.vw * 0.54 : pose.vx + pose.vw * 0.5;
-        const focusY = pose.vy + pose.vh * 0.5;
+        const coverScale = Math.max(stageW / pose.vw, stageH / pose.vh);
+        let scale = coverScale;
+        let focusX = pose.vx + pose.vw * 0.5;
+        let focusY = pose.vy + pose.vh * 0.5;
+
+        if (stageW < 768) {
+          // Keep hollow (635) + branch-perched Pipo (925) framed on narrow portrait screens
+          const peepIn = clamp01((pose.prog - 0.24) / 0.16);
+          const peepOut = 1 - clamp01((pose.prog - 0.56) / 0.08);
+          const peepBlend = peepIn * peepOut;
+
+          if (peepBlend > 0.001) {
+            const targetFocusX = stageW < 420 ? 790 : 775;
+            focusX = focusX + (targetFocusX - focusX) * peepBlend;
+            const spanFitScale = stageW / 490;
+            if (spanFitScale < coverScale) {
+              scale = coverScale + (spanFitScale - coverScale) * peepBlend;
+            }
+          }
+
+          // Fit the entire connected trunk + all 5 underground roots cleanly on mobile Act 5
+          const rootBlend = clamp01((pose.prog - 0.85) / 0.11);
+          if (rootBlend > 0.001) {
+            const fitRootsScale = Math.min(stageW / 1380, stageH / 760);
+            const targetRootScale = Math.min(coverScale, fitRootsScale);
+            scale = scale + (targetRootScale - scale) * rootBlend;
+            focusX = focusX + (720 - focusX) * rootBlend;
+            const targetRootFocusY = pose.vy + pose.vh * 0.5 + (stageW < 640 ? 90 : 40);
+            focusY = focusY + (targetRootFocusY - focusY) * rootBlend;
+          }
+        }
+
         const tx = stageW * 0.5 - focusX * scale;
         const ty = stageH * 0.5 - focusY * scale;
         const camTf = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
@@ -468,22 +499,27 @@ export function UnifiedMagicalTree({
         // 4. HTML overlays
         if (bubbleRef.current) {
           bubbleRef.current.style.opacity = pose.bubbleOpacity.toFixed(2);
+          bubbleRef.current.style.visibility = pose.bubbleOpacity > 0.02 ? 'visible' : 'hidden';
           bubbleRef.current.style.transform = `translate3d(0, ${pose.bubbleY.toFixed(1)}px, 0) scale(${pose.bubbleScale.toFixed(3)})`;
         }
         if (welcomePanelRef.current) {
           welcomePanelRef.current.style.opacity = pose.welcomeOpacity.toFixed(2);
+          welcomePanelRef.current.style.visibility = pose.welcomeOpacity > 0.02 ? 'visible' : 'hidden';
           welcomePanelRef.current.style.transform = `translate3d(0, ${pose.welcomeY.toFixed(1)}px, 0)`;
         }
         if (trunkCard1Ref.current) {
           trunkCard1Ref.current.style.opacity = pose.card1Opacity.toFixed(2);
+          trunkCard1Ref.current.style.visibility = pose.card1Opacity > 0.02 ? 'visible' : 'hidden';
           trunkCard1Ref.current.style.transform = `translate3d(${pose.card1X.toFixed(1)}px, 0, 0)`;
         }
         if (trunkCard2Ref.current) {
           trunkCard2Ref.current.style.opacity = pose.card2Opacity.toFixed(2);
+          trunkCard2Ref.current.style.visibility = pose.card2Opacity > 0.02 ? 'visible' : 'hidden';
           trunkCard2Ref.current.style.transform = `translate3d(${pose.card2X.toFixed(1)}px, 0, 0)`;
         }
         if (rootHeaderRef.current) {
           rootHeaderRef.current.style.opacity = pose.rootUiOpacity.toFixed(2);
+          rootHeaderRef.current.style.visibility = pose.rootUiOpacity > 0.02 ? 'visible' : 'hidden';
           rootHeaderRef.current.style.transform = `translate3d(0, ${pose.rootUiY.toFixed(1)}px, 0)`;
         }
         if (cueRef.current) {
@@ -798,7 +834,17 @@ export function UnifiedMagicalTree({
       );
     }, section);
 
-    return () => ctx.revert();
+    const handleResize = () => {
+      ScrollTrigger.refresh();
+    };
+    window.addEventListener('orientationchange', handleResize);
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      window.removeEventListener('orientationchange', handleResize);
+      window.removeEventListener('resize', handleResize);
+      ctx.revert();
+    };
   }, []);
 
   function openRoot(key: 'editing' | 'comprehension' | 'terminology' | 'exam' | 'works') {
@@ -819,7 +865,7 @@ export function UnifiedMagicalTree({
       ref={sectionRef}
       id="unified-magical-tree"
       aria-label="PREPEX — ერთი უწყვეტი ცოდნის ხე და პიპო"
-      className="relative h-[calc(100vh-4rem)] min-h-[540px] w-full overflow-hidden bg-[#EEF6EB] text-[#213328] select-none"
+      className="relative h-[calc(100vh-4rem)] supports-[height:100dvh]:h-[calc(100dvh-4rem)] min-h-[460px] sm:min-h-[540px] w-full overflow-hidden bg-[#EEF6EB] text-[#213328] select-none"
     >
       {/* Subtle ruled school notebook paper wash */}
       <div
@@ -1263,11 +1309,11 @@ export function UnifiedMagicalTree({
       {/* Pure Georgian Stage Cue (no bounce/infinite loops) */}
       <div
         ref={cueRef}
-        className="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 z-30"
+        className="pointer-events-none absolute bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 w-full max-w-[calc(100vw-1.5rem)] flex justify-center"
       >
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#C6D8C3] bg-[#FFFDF7]/94 px-4 py-1.5 text-xs font-semibold text-[#214C38] backdrop-blur-sm shadow-sm whitespace-nowrap">
+        <div className="inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-full border border-[#C6D8C3] bg-[#FFFDF7]/94 px-3.5 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold text-[#214C38] backdrop-blur-sm shadow-sm text-center whitespace-normal sm:whitespace-nowrap leading-tight">
           <span>{STAGE_CAPTIONS[captionIdx]}</span>
-          <ArrowDown size={13} className="text-[#347653]" />
+          <ArrowDown size={13} className="text-[#347653] shrink-0" />
         </div>
       </div>
 
@@ -1275,10 +1321,10 @@ export function UnifiedMagicalTree({
       <div
         ref={bubbleRef}
         style={{ opacity: 0, transform: 'translate3d(0, 18px, 0) scale(0.85)' }}
-        className="pointer-events-none absolute right-[28%] sm:right-[34%] top-[12%] sm:top-[17%] z-30 max-w-[270px] sm:max-w-[320px] px-2"
+        className="pointer-events-none absolute inset-x-3 mx-auto top-[6%] sm:inset-x-auto sm:mx-0 sm:right-[34%] sm:top-[17%] z-30 max-w-[min(92vw,310px)] sm:max-w-[320px] px-1 sm:px-2"
       >
-        <div className="relative rounded-3xl bg-[#FFFDF7] px-5 py-3.5 text-center shadow-[0_18px_38px_rgba(33,76,56,0.2)] border-2 border-[#347653]/75">
-          <p className="font-editorial text-sm sm:text-base font-bold leading-snug text-[#1D4632]">
+        <div className="relative rounded-3xl bg-[#FFFDF7] px-4 py-2.5 sm:px-5 sm:py-3.5 text-center shadow-[0_18px_38px_rgba(33,76,56,0.2)] border-2 border-[#347653]/75">
+          <p className="font-editorial text-[clamp(0.82rem,3.4vw,1rem)] font-bold leading-snug text-[#1D4632]">
             „მოგესალმები! მზად ხარ ცოდნის სამყაროში სამოგზაუროდ?“
           </p>
           <span
@@ -1292,39 +1338,39 @@ export function UnifiedMagicalTree({
       <div
         ref={welcomePanelRef}
         style={{ opacity: 0, transform: 'translate3d(0, 28px, 0)' }}
-        className={`absolute inset-x-0 bottom-6 sm:bottom-9 z-30 mx-auto flex max-w-4xl flex-col items-center px-4 text-center ${
+        className={`absolute inset-x-0 bottom-5 sm:bottom-9 z-30 mx-auto flex max-w-4xl flex-col items-center px-3 sm:px-4 text-center ${
           welcomeInteractive ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
-        <div className="mb-2.5 inline-flex items-center gap-2.5 rounded-2xl border border-[#C6D8C3] bg-[#FFFDF7]/94 px-4 py-1.5 backdrop-blur-md shadow-sm">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white p-0.5 border border-[#DCE6DA]">
-            <PrepexLogo size={24} />
+        <div className="mb-2 sm:mb-2.5 inline-flex items-center gap-2 rounded-2xl border border-[#C6D8C3] bg-[#FFFDF7]/94 px-3.5 py-1 sm:px-4 sm:py-1.5 backdrop-blur-md shadow-sm">
+          <span className="flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-lg bg-white p-0.5 border border-[#DCE6DA]">
+            <PrepexLogo size={22} />
           </span>
-          <span className="font-editorial text-base font-bold tracking-wider text-[#214C38]">
+          <span className="font-editorial text-sm sm:text-base font-bold tracking-wider text-[#214C38]">
             {firstName ? `${firstName} · PREPEX` : 'PREPEX'}
           </span>
         </div>
 
         <h1
-          className="font-editorial text-3xl sm:text-5xl font-bold leading-tight text-[#1E3B2B] drop-shadow-[0_2px_14px_rgba(255,253,247,0.95)]"
+          className="font-editorial text-[clamp(1.45rem,5.5vw,3rem)] font-bold leading-tight text-[#1E3B2B] drop-shadow-[0_2px_14px_rgba(255,253,247,0.95)]"
           style={{ textWrap: 'balance' }}
         >
           ჩამოდი <span className="text-[#347653]">ცოდნის ხის</span> ფესვებამდე
         </h1>
 
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-3 sm:mt-4 flex flex-wrap items-center justify-center gap-2 sm:gap-3 w-full max-w-md sm:max-w-none">
           <button
             type="button"
             onClick={onStartLearning}
-            className="prepex-cta-3d inline-flex items-center gap-2 rounded-xl px-7 py-3 text-sm sm:text-base font-bold whitespace-nowrap"
+            className="prepex-cta-3d inline-flex items-center justify-center gap-2 rounded-xl px-5 sm:px-7 py-2.5 sm:py-3 text-xs sm:text-base font-bold whitespace-nowrap"
           >
-            <Sparkles size={16} />
+            <Sparkles size={15} />
             დაიწყე სწავლა
           </button>
           <button
             type="button"
             onClick={onOpenExam}
-            className="prepex-cta-3d-light rounded-xl border border-[#C6D8C3] px-6 py-3 text-sm sm:text-base font-bold whitespace-nowrap"
+            className="prepex-cta-3d-light rounded-xl border border-[#C6D8C3] px-4 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-base font-bold whitespace-nowrap"
           >
             გამოცდის სიმულაცია
           </button>
@@ -1332,26 +1378,26 @@ export function UnifiedMagicalTree({
             <button
               type="button"
               onClick={onResumeLast}
-              className="paper-card inline-flex items-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-semibold text-[#214C38] hover:border-[#347653] transition"
+              className="paper-card inline-flex items-center justify-center gap-2 rounded-xl px-3.5 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-[#214C38] hover:border-[#347653] transition max-w-full"
             >
-              <Play size={13} fill="currentColor" className="text-[#347653]" />
-              <span className="truncate max-w-[200px] sm:max-w-[250px]">{lastOpenedLabel}</span>
+              <Play size={13} fill="currentColor" className="text-[#347653] shrink-0" />
+              <span className="truncate max-w-[190px] sm:max-w-[250px]">{lastOpenedLabel}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* ACT 4: Subtle narrative cream cards passing beside the EXACT SAME descending trunk */}
+      {/* ACT 4: Subtle narrative cream cards passing beside the EXACT SAME descending trunk (visible on ALL screens) */}
       <div
         ref={trunkCard1Ref}
         style={{ opacity: 0, transform: 'translate3d(-28px, 0, 0)' }}
-        className="pointer-events-none hidden sm:block absolute left-6 lg:left-12 top-[28%] z-30 paper-card max-w-xs rounded-3xl p-5"
+        className="pointer-events-none absolute left-3 right-3 bottom-16 mx-auto max-w-[330px] sm:bottom-auto sm:left-6 sm:right-auto sm:mx-0 lg:left-12 sm:top-[28%] z-30 paper-card sm:max-w-xs rounded-2xl sm:rounded-3xl p-4 sm:p-5 text-left"
       >
-        <p className="text-xs font-bold tracking-[0.15em] text-[#347653] mb-1.5">ცოდნის ხე</p>
-        <h2 className="font-editorial text-xl font-bold leading-snug text-[#214C38]">
+        <p className="text-[11px] sm:text-xs font-bold tracking-[0.15em] text-[#347653] mb-1">ცოდნის ხე</p>
+        <h2 className="font-editorial text-[clamp(1rem,4vw,1.25rem)] font-bold leading-snug text-[#214C38]">
           იგივე ხის ტანი, ფუღუროდან სიღრმეში
         </h2>
-        <p className="mt-2 text-xs leading-relaxed text-[#4F6256]">
+        <p className="mt-1.5 text-[11px] sm:text-xs leading-relaxed text-[#4F6256]">
           ქართული ასოები და მანათობელი მწვანე ნაკადი პირდაპირ მიწისქვეშა ფესვებამდე მიგიძღვება.
         </p>
       </div>
@@ -1359,13 +1405,13 @@ export function UnifiedMagicalTree({
       <div
         ref={trunkCard2Ref}
         style={{ opacity: 0, transform: 'translate3d(28px, 0, 0)' }}
-        className="pointer-events-none hidden sm:block absolute right-6 lg:right-12 top-[42%] z-30 paper-card max-w-xs rounded-3xl p-5 text-right"
+        className="pointer-events-none absolute left-3 right-3 bottom-16 mx-auto max-w-[330px] sm:bottom-auto sm:left-auto sm:right-6 sm:mx-0 lg:right-12 sm:top-[42%] z-30 paper-card sm:max-w-xs rounded-2xl sm:rounded-3xl p-4 sm:p-5 text-left sm:text-right"
       >
-        <p className="text-xs font-bold tracking-[0.15em] text-[#C98A2E] mb-1.5">მიწისქვეშა გზა</p>
-        <h3 className="font-editorial text-xl font-bold leading-snug text-[#214C38]">
+        <p className="text-[11px] sm:text-xs font-bold tracking-[0.15em] text-[#C98A2E] mb-1">მიწისქვეშა გზა</p>
+        <h3 className="font-editorial text-[clamp(1rem,4vw,1.25rem)] font-bold leading-snug text-[#214C38]">
           ყოველი ფესვი სწავლის ცალკე სამყაროა
         </h3>
-        <p className="mt-2 text-xs leading-relaxed text-[#4F6256]">
+        <p className="mt-1.5 text-[11px] sm:text-xs leading-relaxed text-[#4F6256]">
           ნიადაგის ქვეშ გადაგეშლება ოთხი მთავარი ფესვი და ცენტრალური ბიბლიოთეკის მთავარი ფესვი.
         </p>
       </div>
@@ -1374,23 +1420,46 @@ export function UnifiedMagicalTree({
       <div
         ref={rootHeaderRef}
         style={{ opacity: 0, transform: 'translate3d(0, 18px, 0)' }}
-        className="pointer-events-none absolute inset-x-0 top-6 sm:top-9 z-30 mx-auto max-w-2xl px-4 text-center"
+        className="pointer-events-none absolute inset-x-0 top-4 sm:top-9 bottom-12 sm:bottom-auto z-30 mx-auto flex max-w-2xl flex-col items-center justify-between sm:justify-start px-3 sm:px-4 text-center"
       >
-        <p className="text-xs font-bold tracking-[0.2em] text-[#347653]">ცოდნის ფესვები</p>
-        <h2
-          className="font-editorial mt-1.5 text-2xl sm:text-4xl font-bold text-[#214C38]"
-          style={{ textWrap: 'balance' }}
-        >
-          აირჩიე შენი <span className="text-[#347653]">ფესვი</span>
-        </h2>
-        <button
-          type="button"
-          onClick={scrollToCards}
-          className="pointer-events-auto mt-3 inline-flex items-center gap-1.5 rounded-xl border border-[#BBD4BF] bg-[#FFFDF7]/92 px-3.5 py-1.5 text-xs font-bold text-[#214C38] hover:border-[#347653] transition shadow-xs"
-        >
-          <span>დეტალური სამყაროების ნახვა</span>
-          <ArrowDown size={12} />
-        </button>
+        <div>
+          <p className="text-[11px] sm:text-xs font-bold tracking-[0.2em] text-[#347653]">ცოდნის ფესვები</p>
+          <h2
+            className="font-editorial mt-1 sm:mt-1.5 text-[clamp(1.35rem,5vw,2.25rem)] font-bold text-[#214C38]"
+            style={{ textWrap: 'balance' }}
+          >
+            აირჩიე შენი <span className="text-[#347653]">ფესვი</span>
+          </h2>
+          <button
+            type="button"
+            onClick={scrollToCards}
+            className="pointer-events-auto mt-2 sm:mt-3 inline-flex items-center gap-1.5 rounded-xl border border-[#BBD4BF] bg-[#FFFDF7]/92 px-3 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-[#214C38] hover:border-[#347653] transition shadow-xs"
+          >
+            <span>დეტალური სამყაროების ნახვა</span>
+            <ArrowDown size={12} />
+          </button>
+        </div>
+
+        {/* Crisp, readable & thumb-friendly interactive root pills on mobile screens (SVG labels stay visible above) */}
+        <div className="md:hidden pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 w-full max-w-sm pb-1">
+          {ROOT_NODES.map((r) => {
+            const isHot = activeRoot === r.key;
+            return (
+              <button
+                key={r.key}
+                type="button"
+                onClick={() => openRoot(r.key)}
+                onFocus={() => onActiveRootChange(r.key)}
+                onBlur={() => onActiveRootChange(null)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFFDF7]/95 border px-2.5 py-1.5 text-[11px] font-bold text-[#214C38] shadow-xs transition active:scale-[0.98]"
+                style={{ borderColor: isHot ? r.color : '#C6D8C3' }}
+              >
+                <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: r.color }} />
+                <span>{r.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </section>
   );

@@ -96,7 +96,7 @@ export function EditingStudentView({
             />
           </div>
         )}
-        <div className="p-6 sm:p-8 space-y-4">
+        <div className="p-4 sm:p-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <StudyTypeBadge type="editing" />
@@ -129,7 +129,7 @@ export function EditingStudentView({
       )}
 
       {/* Interactive editing workspace */}
-      <section className="rounded-3xl border border-[#E1E2D7] bg-white p-6 sm:p-8 space-y-4">
+      <section className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-8 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-editorial text-xl font-semibold text-[#214C38]">
@@ -183,26 +183,26 @@ export function EditingStudentView({
       {result && (
         <div className="space-y-6 animate-prepex-in">
           <section className="grid gap-5 md:grid-cols-2">
-            <div className="rounded-3xl border border-[#E1E2D7] bg-[#FBF8F0] p-6 space-y-2.5">
+            <div className="rounded-3xl border border-[#E1E2D7] bg-[#FBF8F0] p-4 sm:p-6 space-y-2.5">
               <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6E7A70]">
                 შენი რედაქტირებული ვარიანტი
               </h3>
-              <p className="text-[15px] leading-[1.8] text-[#26372D] whitespace-pre-wrap">
+              <p className="text-[15px] leading-[1.8] text-[#26372D] whitespace-pre-wrap break-words">
                 {studentText || 'ტექსტი ცარიელია.'}
               </p>
             </div>
-            <div className="rounded-3xl border border-[#B9DEC8] bg-[#EAF5EF] p-6 space-y-2.5">
+            <div className="rounded-3xl border border-[#B9DEC8] bg-[#EAF5EF] p-4 sm:p-6 space-y-2.5">
               <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#1F563D]">
                 <CheckCircle2 size={14} /> სწორი, გასწორებული ტექსტი
               </h3>
-              <p className="text-[15px] leading-[1.8] text-[#1D3E2D] whitespace-pre-wrap">
+              <p className="text-[15px] leading-[1.8] text-[#1D3E2D] whitespace-pre-wrap break-words">
                 {result.correctedText || 'სწორი ვარიანტი ჯერ არ არის მითითებული.'}
               </p>
             </div>
           </section>
 
           {result.errors.length > 0 && (
-            <section className="rounded-3xl border border-[#E1E2D7] bg-white p-6 sm:p-8 space-y-4">
+            <section className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-8 space-y-4">
               <h3 className="font-editorial text-xl font-bold text-[#214C38]">
                 შეცდომების დეტალური განმარტება ({result.errors.length})
               </h3>
@@ -297,7 +297,7 @@ export function TerminologyStudentView({
           </div>
         )}
 
-        <div className="p-6 sm:p-10 space-y-8">
+        <div className="p-4 sm:p-10 space-y-6 sm:space-y-8">
           <header className="space-y-4 border-b border-[#E5EEEC] pb-6">
             <div className="flex flex-wrap items-center gap-2.5">
               <StudyTypeBadge type="terminology" />
@@ -307,7 +307,7 @@ export function TerminologyStudentView({
                 </span>
               )}
             </div>
-            <h1 className="font-editorial text-3xl sm:text-5xl font-bold text-[#1B423D]">
+            <h1 className="font-editorial text-[clamp(1.65rem,6vw,3rem)] leading-tight font-bold text-[#1B423D] break-words">
               {item.title}
             </h1>
             {item.shortDefinition && (
@@ -461,7 +461,7 @@ export function ComprehensionStudentView({
       {/* Independent Reading Pane + Sequential Questions Split */}
       <div className="grid gap-6 lg:grid-cols-12 items-start">
         {/* Reading Passage Column (sticky on desktop!) */}
-        <article className="lg:col-span-6 lg:sticky lg:top-20 rounded-3xl border border-[#E1E2D7] bg-white overflow-hidden lg:max-h-[calc(100vh-6.5rem)] flex flex-col">
+        <article className="lg:col-span-6 lg:sticky lg:top-20 rounded-3xl border border-[#E1E2D7] bg-white overflow-hidden lg:max-h-[calc(100dvh-6.5rem)] flex flex-col">
           {item.coverUrl && (
             <div className="h-48 w-full bg-[#F7F5EC] overflow-hidden shrink-0">
               <img
@@ -471,14 +471,14 @@ export function ComprehensionStudentView({
               />
             </div>
           )}
-          <div className="p-6 sm:p-8 overflow-y-auto space-y-4">
+          <div className="p-4 sm:p-8 overflow-y-auto space-y-4">
             <div className="space-y-1 border-b border-[#ECEEE6] pb-4">
               {item.category && (
                 <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#347653]">
                   {item.category}
                 </div>
               )}
-              <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-[#214C38]">
+              <h1 className="font-editorial text-[clamp(1.3rem,4.8vw,1.875rem)] leading-tight font-bold text-[#214C38] break-words">
                 {item.textTitle || item.title}
               </h1>
               {item.authorName && (
@@ -535,7 +535,7 @@ export function ComprehensionStudentView({
                 return (
                   <div
                     key={q.id}
-                    className="rounded-3xl border border-[#E1E2D7] bg-white p-5 sm:p-6 space-y-4"
+                    className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-6 space-y-4"
                   >
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2 text-xs">

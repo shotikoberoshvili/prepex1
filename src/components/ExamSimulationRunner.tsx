@@ -392,7 +392,7 @@ export function ExamSimulationRunner({
           <ArrowLeft size={16} /> ყველა სიმულაცია
         </button>
 
-        <section className="rounded-2xl bg-white border border-[#E1E2D7] p-6 sm:p-8 space-y-6">
+        <section className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-8 space-y-6">
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
             <div className="space-y-1.5">
               <div className="text-xs font-semibold text-[#347653] uppercase tracking-wider">
@@ -465,7 +465,7 @@ export function ExamSimulationRunner({
           </div>
 
           {/* Result Navigation Tabs */}
-          <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-[#EEF4EC] w-fit">
+          <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-[#EEF4EC] w-fit max-w-full">
             {[
               { id: 'editing', label: 'I. რედაქტირების განხილვა' },
               { id: 'comprehension', label: 'II. გააზრების პასუხები' },
@@ -490,15 +490,15 @@ export function ExamSimulationRunner({
         {resultTab === 'editing' && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <div className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-2.5">
+              <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-2.5">
                 <h2 className="font-semibold text-sm text-[#4A574D]">შენი რედაქტირებული ტექსტი</h2>
-                <p className="font-editorial text-[15px] leading-[1.85] text-[#263229] whitespace-pre-wrap">
+                <p className="font-editorial text-[15px] leading-[1.85] text-[#263229] whitespace-pre-wrap break-words">
                   {result.stage1StudentText || '— ტექსტი არ არის შეტანილი'}
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#F4FAF6] border border-[#C6E4D3] p-6 space-y-2.5">
+              <div className="rounded-2xl bg-[#F4FAF6] border border-[#C6E4D3] p-4 sm:p-6 space-y-2.5">
                 <h2 className="font-semibold text-sm text-[#20543E]">სწორი, გასწორებული ტექსტი</h2>
-                <p className="font-editorial text-[15px] leading-[1.85] text-[#18382A] whitespace-pre-wrap">
+                <p className="font-editorial text-[15px] leading-[1.85] text-[#18382A] whitespace-pre-wrap break-words">
                   {result.editingCorrectedText || '—'}
                 </p>
               </div>
@@ -511,7 +511,7 @@ export function ExamSimulationRunner({
               </div>
             )}
 
-            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-4">
+            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4">
               <h2 className="font-editorial text-xl font-bold text-[#214C38]">
                 შეცდომების დეტალური განმარტება ({result.editingErrors.length})
               </h2>
@@ -553,7 +553,7 @@ export function ExamSimulationRunner({
             {result.stage2Results.map((ans, idx) => (
               <div
                 key={ans.questionId}
-                className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-4"
+                className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
@@ -596,10 +596,10 @@ export function ExamSimulationRunner({
                     return (
                       <div
                         key={opt.id}
-                        className={`rounded-xl border px-4 py-2.5 text-sm flex items-center justify-between gap-3 ${cls}`}
+                        className={`rounded-xl border px-3 sm:px-4 py-2.5 text-sm flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 ${cls}`}
                       >
-                        <span>{opt.label}</span>
-                        <span className="text-xs whitespace-nowrap">
+                        <span className="min-w-0 break-words">{opt.label}</span>
+                        <span className="text-xs shrink-0">
                           {correct && picked
                             ? 'სწორი · არჩეული'
                             : correct
@@ -627,7 +627,7 @@ export function ExamSimulationRunner({
         {resultTab === 'essay' && (
           <div className="space-y-5">
             {result.status === 'graded' && (
-              <div className="rounded-2xl bg-[#EAF5EF] border border-[#9AD0B3] p-6 space-y-3">
+              <div className="rounded-2xl bg-[#EAF5EF] border border-[#9AD0B3] p-4 sm:p-6 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-[#1C4A36] flex items-center gap-2">
                     <CheckCircle2 size={18} /> ადმინისტრატორის შეფასება
@@ -644,7 +644,7 @@ export function ExamSimulationRunner({
               </div>
             )}
 
-            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-4">
+            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4">
               <div className="space-y-1">
                 <div className="text-xs font-semibold text-[#1F564F]">თემის სათაური</div>
                 <h2 className="font-editorial text-xl font-bold text-[#214C38]">
@@ -702,7 +702,7 @@ export function ExamSimulationRunner({
             </div>
           )}
 
-          <div className="p-7 sm:p-8 space-y-6">
+          <div className="p-4 sm:p-8 space-y-6">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#347653]">
                 <ClipboardCheck size={14} /> სრული სამნაწილიანი საგამოცდო სიმულაცია
@@ -845,7 +845,7 @@ export function ExamSimulationRunner({
           </div>
 
           {/* 3-Step Locked Stepper */}
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
             {[
               { n: 1 as const, label: 'I. რედაქტირება' },
               { n: 2 as const, label: 'II. გააზრება' },
@@ -856,7 +856,7 @@ export function ExamSimulationRunner({
               return (
                 <div
                   key={s.n}
-                  className={`rounded-xl px-3 py-2 text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors ${
+                  className={`rounded-xl px-1.5 sm:px-3 py-2 text-[10px] sm:text-xs font-medium flex items-center justify-center gap-1 sm:gap-1.5 border transition-colors min-w-0 ${
                     isDone
                       ? 'bg-[#EAF5EF] border-[#9AD0B3] text-[#1C4A36]'
                       : isActive
@@ -865,9 +865,9 @@ export function ExamSimulationRunner({
                   }`}
                 >
                   {isDone ? (
-                    <CheckCircle2 size={13} />
+                    <CheckCircle2 size={12} className="shrink-0" />
                   ) : !isActive ? (
-                    <Lock size={12} />
+                    <Lock size={11} className="shrink-0" />
                   ) : null}
                   <span className="truncate">{s.label}</span>
                 </div>
@@ -897,7 +897,7 @@ export function ExamSimulationRunner({
 
         {/* STAGE 1: FULL TEXT EDITING */}
         {stage === 1 && (
-          <div key="stage-1" className="animate-prepex-stage rounded-2xl bg-white border border-[#E1E2D7] p-6 sm:p-8 space-y-5">
+          <div key="stage-1" className="animate-prepex-stage rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-8 space-y-5">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8A5A16]">
                 <FileEdit size={14} /> I ნაწილი — ტექსტის რედაქტირება
@@ -931,13 +931,13 @@ export function ExamSimulationRunner({
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
                 {user && attemptId && (
                   <button
                     type="button"
                     disabled={savingDraft}
                     onClick={() => saveCurrentStageDraft(true)}
-                    className="px-4 py-2.5 rounded-xl border border-[#E1E2D7] bg-white hover:bg-[#F7F5EC] text-xs font-medium text-[#214C38] inline-flex items-center gap-1.5"
+                    className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl border border-[#E1E2D7] bg-white hover:bg-[#F7F5EC] text-xs font-medium text-[#214C38] inline-flex items-center gap-1.5"
                   >
                     <Save size={14} /> {savingDraft ? 'ინახება...' : 'შენახვა'}
                   </button>
@@ -945,9 +945,9 @@ export function ExamSimulationRunner({
                 <button
                   type="button"
                   onClick={() => advanceToStage(2)}
-                  className="px-6 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2"
+                  className="w-full sm:w-auto justify-center px-5 sm:px-6 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2"
                 >
-                  დასრულება და გააზრებაზე გადასვლა <ArrowRight size={16} />
+                  დასრულება და გააზრებაზე გადასვლა <ArrowRight size={16} className="shrink-0" />
                 </button>
               </div>
             </div>
@@ -1065,9 +1065,9 @@ export function ExamSimulationRunner({
                 <button
                   type="button"
                   onClick={() => advanceToStage(3)}
-                  className="px-6 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2"
+                  className="w-full sm:w-auto justify-center px-5 sm:px-6 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2"
                 >
-                  დასრულება და თემაზე გადასვლა <ArrowRight size={16} />
+                  დასრულება და თემაზე გადასვლა <ArrowRight size={16} className="shrink-0" />
                 </button>
               </div>
             </div>
@@ -1077,7 +1077,7 @@ export function ExamSimulationRunner({
         {/* STAGE 3: ESSAY WRITING */}
         {stage === 3 && (
           <div key="stage-3" className="animate-prepex-stage space-y-5">
-            <div className="rounded-2xl bg-white border border-[#BDD9D4] p-6 space-y-4">
+            <div className="rounded-2xl bg-white border border-[#BDD9D4] p-4 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1.5">
                   <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F564F]">
@@ -1111,7 +1111,7 @@ export function ExamSimulationRunner({
               )}
             </div>
 
-            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-4">
+            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E7A70]">
                 <span className="font-semibold text-[#214C38]">შენი ნაშრომი</span>
                 <span className="tabular-nums">
@@ -1148,7 +1148,7 @@ export function ExamSimulationRunner({
                   type="button"
                   disabled={submitting}
                   onClick={() => handleFinalSubmit(false)}
-                  className="px-7 py-3 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+                  className="w-full sm:w-auto justify-center px-7 py-3 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
                 >
                   <CheckCircle2 size={16} />
                   {submitting ? 'ბარდება...' : 'გამოცდის ჩაბარება'}
@@ -1204,7 +1204,7 @@ export function ExamSimulationRunner({
                     />
                   </div>
                 )}
-                <div className="p-6 space-y-3">
+                <div className="p-4 sm:p-6 space-y-3">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
                     <span className="rounded-full bg-[#FCF7EB] border border-[#E6D1A8] px-2.5 py-0.5 text-[#8A5A16]">
                       I. რედაქტირება
@@ -1221,7 +1221,7 @@ export function ExamSimulationRunner({
                 </div>
               </div>
 
-              <div className="px-6 pb-6 pt-2 flex flex-wrap items-center justify-between gap-3">
+              <div className="px-4 pb-4 sm:px-6 sm:pb-6 pt-2 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs text-[#6E7A70] inline-flex items-center gap-1.5 tabular-nums">
                   <Clock size={13} />
                   {sim.totalTimeMinutes > 0

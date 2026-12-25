@@ -137,10 +137,10 @@ export function PipoWidget({ user, onNavigate }: PipoWidgetProps) {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end">
+    <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-3 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end max-w-[calc(100vw-1.5rem)]">
       {open && (
         <div
-          className="mb-3 w-[calc(100vw-2rem)] sm:w-[390px] h-[min(560px,calc(100vh-6rem))] rounded-2xl bg-white border border-[#D8E1D8] shadow-2xl flex flex-col overflow-hidden animate-prepex-in"
+          className="mb-3 w-[calc(100vw-1.5rem)] sm:w-[390px] h-[min(560px,calc(100vh-6.25rem))] supports-[height:100dvh]:h-[min(560px,calc(100dvh-6.25rem))] rounded-2xl bg-white border border-[#D8E1D8] shadow-2xl flex flex-col overflow-hidden animate-prepex-in"
           role="dialog"
           aria-label="PIPO AI ასისტენტი"
         >
@@ -221,9 +221,9 @@ export function PipoWidget({ user, onNavigate }: PipoWidgetProps) {
                   className={`flex items-start gap-2.5 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   {m.role === 'assistant' && <PipoAvatar size={26} className="shrink-0 mt-0.5" />}
-                  <div className={`max-w-[82%] space-y-2 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+                  <div className={`max-w-[84%] min-w-0 space-y-2 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                     <div
-                      className={`px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap ${
+                      className={`px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
                         m.role === 'user'
                           ? 'bg-[#46604B] text-white rounded-2xl rounded-tr-md'
                           : 'bg-white text-[#1F2A21] border border-[#E0E5E0] rounded-2xl rounded-tl-md'
@@ -299,7 +299,7 @@ export function PipoWidget({ user, onNavigate }: PipoWidgetProps) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="მისწერე PIPO-ს..."
-              className="flex-1 px-3.5 py-2.5 text-sm rounded-xl border border-[#DCE2DC] focus:border-[#46604B] outline-none bg-[#F8FAF8] focus:bg-white"
+              className="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-[#DCE2DC] focus:border-[#46604B] outline-none bg-[#F8FAF8] focus:bg-white"
             />
             <button
               type="submit"
@@ -317,19 +317,19 @@ export function PipoWidget({ user, onNavigate }: PipoWidgetProps) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`h-14 pl-2 pr-4 rounded-full bg-[#46604B] hover:bg-[#384E3C] text-white shadow-lg flex items-center gap-2.5 prepex-btn-glow ${
+        className={`h-12 sm:h-14 pl-1.5 pr-3 sm:pl-2 sm:pr-4 rounded-full bg-[#46604B] hover:bg-[#384E3C] text-white shadow-lg flex items-center gap-2 sm:gap-2.5 prepex-btn-glow ${
           !open ? 'animate-prepex-float' : ''
         }`}
         aria-label={open ? 'PIPO-ს დახურვა' : 'PIPO ასისტენტის გახსნა'}
       >
         {open ? (
-          <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center">
-            <X size={20} />
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/15 flex items-center justify-center">
+            <X size={19} />
           </div>
         ) : (
-          <PipoAvatar size={40} mood={sending ? 'think' : pipoMood} className="rounded-full ring-2 ring-white/25" />
+          <PipoAvatar size={36} mood={sending ? 'think' : pipoMood} className="rounded-full ring-2 ring-white/25 sm:w-10 sm:h-10" />
         )}
-        <span className="font-semibold text-sm whitespace-nowrap pr-1">
+        <span className="font-semibold text-xs sm:text-sm whitespace-nowrap pr-1">
           {open ? 'დახურვა' : 'PIPO'}
         </span>
       </button>
