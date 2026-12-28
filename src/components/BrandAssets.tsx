@@ -19,7 +19,7 @@ export function PrepexLogo({ size = 34 }: { size?: number }) {
 
   return (
     <img
-      src="/assets/aistudio/logo_prepex_261cab99.png"
+      src="/assets/aistudio/842186ae-08aa-450b-8ed4-97c0cecc02ab_1b4e05f1.png"
       alt="PREPEX ლოგო"
       referrerPolicy="no-referrer"
       style={{ width: size, height: size }}

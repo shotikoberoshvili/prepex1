@@ -430,7 +430,6 @@ export function PracticeView({
         user={user}
         onActivityRecorded={onActivityRecorded}
         onOpenAuth={onOpenAuth}
-        onOpenLegacyPractice={() => setShowLegacy(true)}
       />
     );
   }

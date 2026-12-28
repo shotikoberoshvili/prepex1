@@ -2,20 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
-  BarChart3,
   BookOpen,
   CheckCircle2,
   ChevronRight,
   Clock,
   FileEdit,
   FileText,
-  History,
-  Info,
   Lightbulb,
   PenTool,
-  Sparkles,
-  Target,
-  TrendingUp,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import {
@@ -25,35 +19,26 @@ import {
   TRACK_SHORT_LABELS,
 } from '../types/curriculum';
 import type {
-  CompExerciseDetail,
-  CompExerciseSummary,
-  CurriculumAttemptSummary,
   CurriculumLesson,
   CurriculumOverview,
   CurriculumTrack,
-  EditingExerciseDetail,
-  EditingExerciseSummary,
-  EssayTaskDetail,
-  EssayTaskSummary,
 } from '../types/curriculum';
 import type { AuthUser } from '../types/prepex';
-import {
-  ComprehensionExerciseRunner,
-  EditingExerciseRunner,
-  EssayTaskRunner,
-} from './CurriculumExercises';
 
-type ZoneTab = 'theory' | 'examples' | 'exercises' | 'results' | 'progress';
+type ZoneTab = 'theory' | 'examples';
 
 const TRACK_ORDER: CurriculumTrack[] = ['comprehension', 'essay', 'editing'];
 
 const ZONE_TABS: Array<{ key: ZoneTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { key: 'theory', label: 'თეორია', icon: BookOpen },
   { key: 'examples', label: 'მაგალითები', icon: Lightbulb },
-  { key: 'exercises', label: 'სავარჯიშოები', icon: Target },
-  { key: 'results', label: 'შედეგები', icon: History },
-  { key: 'progress', label: 'პროგრესი', icon: BarChart3 },
 ];
+
+const TRACK_PRACTICE_CTA: Record<CurriculumTrack, string> = {
+  editing: 'ივარჯიშე რედაქტირებაში',
+  comprehension: 'ივარჯიშე ტექსტის გააზრებაში',
+  essay: 'ივარჯიშე თემის წერაში',
+};
 
 function getTrackIcon(track: CurriculumTrack) {
   if (track === 'comprehension') return FileText;
@@ -72,7 +57,7 @@ interface LearningCenterViewProps {
   initialTrack?: CurriculumTrack;
   onActivityRecorded: () => void;
   onOpenAuth: () => void;
-  onOpenLegacyPractice?: () => void;
+  onOpenSimulationTrack?: (track: CurriculumTrack) => void;
 }
 
 export function LearningCenterView({
@@ -80,7 +65,7 @@ export function LearningCenterView({
   initialTrack = 'comprehension',
   onActivityRecorded,
   onOpenAuth,
-  onOpenLegacyPractice,
+  onOpenSimulationTrack,
 }: LearningCenterViewProps) {
   const [overview, setOverview] = useState<CurriculumOverview | null>(null);
   const [activeTrack, setActiveTrack] = useState<CurriculumTrack>(initialTrack);
@@ -96,15 +81,6 @@ export function LearningCenterView({
   } | null>(null);
   const [completingLesson, setCompletingLesson] = useState(false);
 
-  const [compExercises, setCompExercises] = useState<CompExerciseSummary[]>([]);
-  const [editingExercises, setEditingExercises] = useState<EditingExerciseSummary[]>([]);
-  const [essayTasks, setEssayTasks] = useState<EssayTaskSummary[]>([]);
-  const [attempts, setAttempts] = useState<CurriculumAttemptSummary[]>([]);
-
-  const [activeCompDetail, setActiveCompDetail] = useState<CompExerciseDetail | null>(null);
-  const [activeEditDetail, setActiveEditDetail] = useState<EditingExerciseDetail | null>(null);
-  const [activeEssayDetail, setActiveEssayDetail] = useState<EssayTaskDetail | null>(null);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -117,54 +93,25 @@ export function LearningCenterView({
     }
   }, []);
 
-  const loadTrackData = useCallback(
-    async (track: CurriculumTrack) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const lessonRes = await apiRequest<{ lessons: CurriculumLesson[] }>(
-          `/api/curriculum/${track}/lessons`
-        );
-        setLessons(lessonRes.lessons);
-        setSelectedLessonId((prev) =>
-          prev && lessonRes.lessons.some((l) => l.id === prev)
-            ? prev
-            : lessonRes.lessons[0]?.id || null
-        );
-
-        if (track === 'comprehension') {
-          const exRes = await apiRequest<{ exercises: CompExerciseSummary[] }>(
-            '/api/curriculum/comprehension/exercises'
-          );
-          setCompExercises(exRes.exercises);
-        } else if (track === 'editing') {
-          const exRes = await apiRequest<{ exercises: EditingExerciseSummary[] }>(
-            '/api/curriculum/editing/exercises'
-          );
-          setEditingExercises(exRes.exercises);
-        } else {
-          const tRes = await apiRequest<{ tasks: EssayTaskSummary[] }>(
-            '/api/curriculum/essay/tasks'
-          );
-          setEssayTasks(tRes.tasks);
-        }
-
-        if (user) {
-          const attRes = await apiRequest<{ attempts: CurriculumAttemptSummary[] }>(
-            `/api/curriculum/${track}/attempts`
-          );
-          setAttempts(attRes.attempts);
-        } else {
-          setAttempts([]);
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'სასწავლო მასალის ჩატვირთვა ვერ მოხერხდა.');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [user]
-  );
+  const loadTrackData = useCallback(async (track: CurriculumTrack) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const lessonRes = await apiRequest<{ lessons: CurriculumLesson[] }>(
+        `/api/curriculum/${track}/lessons`
+      );
+      setLessons(lessonRes.lessons);
+      setSelectedLessonId((prev) =>
+        prev && lessonRes.lessons.some((l) => l.id === prev)
+          ? prev
+          : lessonRes.lessons[0]?.id || null
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'სასწავლო მასალის ჩატვირთვა ვერ მოხერხდა.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     loadOverview();
@@ -172,9 +119,6 @@ export function LearningCenterView({
 
   useEffect(() => {
     loadTrackData(activeTrack);
-    setActiveCompDetail(null);
-    setActiveEditDetail(null);
-    setActiveEssayDetail(null);
     setMiniSelected(null);
     setMiniFeedback(null);
   }, [activeTrack, loadTrackData]);
@@ -230,88 +174,6 @@ export function LearningCenterView({
     }
   }
 
-  async function openCompExercise(id: string) {
-    setLoading(true);
-    try {
-      const detail = await apiRequest<CompExerciseDetail>(
-        `/api/curriculum/comprehension/exercises/${encodeURIComponent(id)}`
-      );
-      setActiveCompDetail(detail);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'სავარჯიშო ვერ გაიხსნა.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function openEditingExercise(id: string) {
-    setLoading(true);
-    try {
-      const detail = await apiRequest<EditingExerciseDetail>(
-        `/api/curriculum/editing/exercises/${encodeURIComponent(id)}`
-      );
-      setActiveEditDetail(detail);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'სარედაქციო ტექსტი ვერ გაიხსნა.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function openEssayTask(id: string) {
-    setLoading(true);
-    try {
-      const detail = await apiRequest<EssayTaskDetail>(
-        `/api/curriculum/essay/tasks/${encodeURIComponent(id)}`
-      );
-      setActiveEssayDetail(detail);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'დავალება ვერ გაიხსნა.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function handleRunnerCompleted() {
-    loadOverview();
-    loadTrackData(activeTrack);
-    onActivityRecorded();
-  }
-
-  // If currently inside an active exercise runner, display it full-width cleanly
-  if (activeCompDetail) {
-    return (
-      <ComprehensionExerciseRunner
-        exercise={activeCompDetail}
-        onBack={() => setActiveCompDetail(null)}
-        onCompleted={handleRunnerCompleted}
-        onOpenAuth={onOpenAuth}
-      />
-    );
-  }
-  if (activeEditDetail) {
-    return (
-      <EditingExerciseRunner
-        exercise={activeEditDetail}
-        onBack={() => setActiveEditDetail(null)}
-        onCompleted={handleRunnerCompleted}
-        onOpenAuth={onOpenAuth}
-      />
-    );
-  }
-  if (activeEssayDetail) {
-    return (
-      <EssayTaskRunner
-        task={activeEssayDetail}
-        onBack={() => setActiveEssayDetail(null)}
-        onCompleted={handleRunnerCompleted}
-        onOpenAuth={onOpenAuth}
-      />
-    );
-  }
-
-  const activeStats = overview?.tracks[activeTrack];
-
   return (
     <div className="space-y-6 sm:space-y-8">
       {/* 2027 60-Point Overview Hero Card */}
@@ -347,13 +209,14 @@ export function LearningCenterView({
               </div>
             </div>
 
-            {onOpenLegacyPractice && (
+            {onOpenSimulationTrack && (
               <button
                 type="button"
-                onClick={onOpenLegacyPractice}
-                className="text-xs font-semibold text-[#347653] hover:underline text-center sm:text-right"
+                onClick={() => onOpenSimulationTrack(activeTrack)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#347653] px-4 py-2 text-xs font-semibold text-white hover:bg-[#285E42] transition"
               >
-                მოკლე ინტერაქტიულ ტესტებზე გადასვლა →
+                {TRACK_PRACTICE_CTA[activeTrack]}
+                <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
@@ -450,8 +313,20 @@ export function LearningCenterView({
             })}
           </div>
 
-          <div className="px-2 text-xs font-semibold text-[#347653]">
-            არჩეული მიმართულება: {TRACK_SHORT_LABELS[activeTrack]} ({TRACK_MAX_POINTS[activeTrack]} ქ.)
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="px-2 text-xs font-semibold text-[#347653]">
+              მიმართულება: {TRACK_SHORT_LABELS[activeTrack]} ({TRACK_MAX_POINTS[activeTrack]} ქ.)
+            </span>
+            {onOpenSimulationTrack && (
+              <button
+                type="button"
+                onClick={() => onOpenSimulationTrack(activeTrack)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#EAF4ED] border border-[#BED7C5] px-3.5 py-2 text-xs font-bold text-[#214C38] hover:bg-[#347653] hover:text-white transition"
+              >
+                {TRACK_PRACTICE_CTA[activeTrack]}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -702,337 +577,26 @@ export function LearningCenterView({
                 </div>
               ))}
             </div>
-          </div>
-        )}
 
-        {/* 3. EXERCISES ZONE */}
-        {activeZone === 'exercises' && (
-          <div className="space-y-4">
-            {activeTrack === 'comprehension' && (
-              <>
-                <div className="rounded-2xl border border-[#D4E2D7] bg-[#F3F8F4] px-5 py-3.5 text-sm text-[#284534]">
-                  თითოეული სავარჯიშო შედგება <strong>12 კითხვისგან (12 ქულა)</strong>. კითხვები იხსნება
-                  რიგ-რიგობით, დასრულებისას კი იღებ დეტალურ განმარტებებსა და ტექსტის ზუსტ მონაკვეთებს.
+            {/* Contextual CTA to unified simulation practice */}
+            {onOpenSimulationTrack && (
+              <div className="rounded-3xl border border-[#C6DBC9] bg-[#EEF5EF] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-editorial text-xl font-bold text-[#1D3528]">
+                    მზად ხარ პრაქტიკისთვის?
+                  </h3>
+                  <p className="text-sm text-[#43584B] mt-1">
+                    ყველა სავარჯიშო, რედაქტირება, გააზრება და თემის წერა თავმოყრილია „გამოცდის სიმულაციის“ განყოფილებაში.
+                  </p>
                 </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {compExercises.map((ex) => (
-                    <div
-                      key={ex.id}
-                      className="paper-card flex flex-col justify-between rounded-3xl border border-[#DFDAC9] bg-[#FFFDF7] p-6 space-y-4 shadow-sm"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="rounded-full bg-[#DCECE0] px-3 py-1 text-xs font-bold text-[#214C38]">
-                            {ex.genre}
-                          </span>
-                          <span className="text-xs font-bold text-[#214C38]">
-                            {ex.maxScore} ქულა · {ex.questionCount} კითხვა
-                          </span>
-                        </div>
-                        <h3 className="font-editorial text-xl font-bold text-[#1D3528]">
-                          {ex.title}
-                        </h3>
-                        <p className="text-sm leading-relaxed text-[#4F5F54]">{ex.description}</p>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 border-t border-[#E8E3D5] pt-4">
-                        <span className="text-xs text-[#59685E]">
-                          {ex.bestScore !== null && ex.bestScore !== undefined
-                            ? `საუკეთესო: ${ex.bestScore}/${ex.maxScore}`
-                            : 'ჯერ არ შეგისრულებია'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openCompExercise(ex.id)}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#347653] px-5 py-2 text-sm font-semibold text-white hover:bg-[#285E42]"
-                        >
-                          დაწყება
-                          <ArrowRight className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {activeTrack === 'editing' && (
-              <>
-                <div className="rounded-2xl border border-[#D4E2D7] bg-[#F3F8F4] px-5 py-3.5 text-xs leading-relaxed text-[#284534] flex items-start gap-2">
-                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#347653]" />
-                  <span>{EXAM_2027_META.editingSchemeNote}</span>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {editingExercises.map((ex) => (
-                    <div
-                      key={ex.id}
-                      className="paper-card flex flex-col justify-between rounded-3xl border border-[#DFDAC9] bg-[#FFFDF7] p-6 space-y-4 shadow-sm"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="rounded-full bg-[#DCECE0] px-3 py-1 text-xs font-bold text-[#214C38]">
-                            {ex.difficulty}
-                          </span>
-                          <span className="text-xs font-bold text-[#214C38]">
-                            {ex.errorCount} შეცდომა
-                          </span>
-                        </div>
-                        <h3 className="font-editorial text-xl font-bold text-[#1D3528]">
-                          {ex.title}
-                        </h3>
-                        <p className="text-sm text-[#4F5F54]">{ex.categoryFocus}</p>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 border-t border-[#E8E3D5] pt-4">
-                        <span className="text-xs text-[#59685E]">
-                          {ex.bestScore !== null && ex.bestScore !== undefined
-                            ? `საუკეთესო: ${ex.bestScore}/${ex.maxScore}`
-                            : 'ჯერ არ შეგისრულებია'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openEditingExercise(ex.id)}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#347653] px-5 py-2 text-sm font-semibold text-white hover:bg-[#285E42]"
-                        >
-                          რედაქტირების დაწყება
-                          <ArrowRight className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {activeTrack === 'essay' && (
-              <>
-                <div className="rounded-2xl border border-[#E6CE9A] bg-[#FBF6E8] px-5 py-3.5 text-xs leading-relaxed text-[#644D12] flex items-start gap-2">
-                  <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{EXAM_2027_META.essayRubricNote}</span>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {essayTasks.map((t) => (
-                    <div
-                      key={t.id}
-                      className="paper-card flex flex-col justify-between rounded-3xl border border-[#DFDAC9] bg-[#FFFDF7] p-6 space-y-4 shadow-sm"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span
-                            className={`rounded-full px-3 py-1 text-xs font-bold ${
-                              t.taskKind === 'full'
-                                ? 'bg-[#347653] text-white'
-                                : 'bg-[#DCECE0] text-[#214C38]'
-                            }`}
-                          >
-                            {t.taskKind === 'full' ? 'სრული თემა (2-ტექსტიანი)' : 'უნარის სავარჯიშო'}
-                          </span>
-                          <span className="text-xs font-bold text-[#214C38]">{t.maxScore} ქულა</span>
-                        </div>
-                        <h3 className="font-editorial text-xl font-bold text-[#1D3528]">
-                          {t.title}
-                        </h3>
-                        <p className="text-sm leading-relaxed text-[#4F5F54]">{t.description}</p>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 border-t border-[#E8E3D5] pt-4">
-                        <span className="text-xs text-[#59685E]">
-                          {t.bestScore !== null && t.bestScore !== undefined
-                            ? `საუკეთესო: ${t.bestScore}/${t.maxScore}`
-                            : 'ჯერ არ შეგისრულებია'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openEssayTask(t.id)}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#347653] px-5 py-2 text-sm font-semibold text-white hover:bg-[#285E42]"
-                        >
-                          დაწერა
-                          <ArrowRight className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* 4. RESULTS HISTORY ZONE */}
-        {activeZone === 'results' && (
-          <div className="paper-card rounded-3xl border border-[#DFDAC9] bg-[#FFFDF7] p-6 sm:p-8 shadow-sm space-y-4">
-            <h2 className="font-editorial text-2xl font-bold text-[#1D3528]">
-              {TRACK_LABELS[activeTrack]} — მცდელობების ისტორია
-            </h2>
-            {!user ? (
-              <div className="rounded-2xl border border-[#D4E2D7] bg-[#F3F8F4] p-6 text-center space-y-3">
-                <p className="text-sm text-[#2D4536]">
-                  შედეგების ისტორიის სანახავად და შესანახად შედი შენს ანგარიშში.
-                </p>
                 <button
                   type="button"
-                  onClick={onOpenAuth}
-                  className="rounded-full bg-[#347653] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#285E42]"
+                  onClick={() => onOpenSimulationTrack(activeTrack)}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#347653] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#285E42] transition"
                 >
-                  შესვლა / რეგისტრაცია
+                  {TRACK_PRACTICE_CTA[activeTrack]}
+                  <ArrowRight className="h-4 w-4" />
                 </button>
-              </div>
-            ) : attempts.length === 0 ? (
-              <div className="rounded-2xl bg-[#F7F4EB] p-6 text-center text-sm text-[#5A635C]">
-                ამ მიმართულებით ჯერ არ გაქვს დასრულებული სავარჯიშო. გადადი „სავარჯიშოები“ ტაბზე და
-                სცადე პირველი ტესტი!
-              </div>
-            ) : (
-              <div className="divide-y divide-[#EAE5D8]">
-                {attempts.map((a) => (
-                  <div
-                    key={a.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-4"
-                  >
-                    <div>
-                      <div className="font-semibold text-[#1D3528]">
-                        {a.exerciseTitle}
-                        {a.selectedOption ? ` (ტექსტი ${a.selectedOption})` : ''}
-                      </div>
-                      <div className="text-xs text-[#616E65]">
-                        {new Date(a.createdAt).toLocaleString('ka-GE')}
-                        {a.weakTopics.length > 0 ? ` · სუსტი მხარე: ${a.weakTopics.join(', ')}` : ''}
-                      </div>
-                    </div>
-                    <div className="rounded-full bg-[#EAF4ED] px-4 py-1.5 text-sm font-bold text-[#214C38]">
-                      {a.score} / {a.maxScore} ({a.percentage}%)
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 5. PROGRESS & ANALYTICS ZONE */}
-        {activeZone === 'progress' && activeStats && (
-          <div className="space-y-5">
-            {!user && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4E2D7] bg-[#F3F8F4] px-5 py-3.5 text-sm text-[#2A4234]">
-                <span>შედი ანგარიშში, რომ პროგრესი, სუსტი თემები და ტენდენცია ავტომატურად შეინახოს.</span>
-                <button
-                  type="button"
-                  onClick={onOpenAuth}
-                  className="rounded-full bg-[#347653] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#285E42]"
-                >
-                  შესვლა
-                </button>
-              </div>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl border border-[#DFDAC9] bg-[#FFFDF7] p-5">
-                <div className="text-xs text-[#59685E]">გავლილი გაკვეთილები</div>
-                <div className="mt-1 text-2xl font-bold text-[#1D3528]">
-                  {activeStats.lessonsCompleted} / {activeStats.lessonsTotal}
-                </div>
-              </div>
-              <div className="rounded-2xl border border-[#DFDAC9] bg-[#FFFDF7] p-5">
-                <div className="text-xs text-[#59685E]">შესრულებული სავარჯიშო</div>
-                <div className="mt-1 text-2xl font-bold text-[#1D3528]">
-                  {activeStats.exercisesCompleted} / {activeStats.exercisesTotal}
-                </div>
-              </div>
-              <div className="rounded-2xl border border-[#DFDAC9] bg-[#FFFDF7] p-5">
-                <div className="text-xs text-[#59685E]">საშუალო შედეგი</div>
-                <div className="mt-1 text-2xl font-bold text-[#214C38]">
-                  {activeStats.averagePercentage}%
-                </div>
-              </div>
-              <div className="rounded-2xl border border-[#C6DBC9] bg-[#EEF5EF] p-5">
-                <div className="text-xs text-[#347653]">პროგნოზირებული ქულა</div>
-                <div className="mt-1 text-2xl font-bold text-[#1D3528]">
-                  {activeStats.projectedExamScore} / {activeStats.maxExamPoints} ქ.
-                </div>
-              </div>
-            </div>
-
-            <div className="grid gap-5 lg:grid-cols-2">
-              {/* Trend */}
-              <div className="paper-card rounded-3xl border border-[#DFDAC9] bg-[#FFFDF7] p-6 space-y-4">
-                <h3 className="flex items-center gap-2 font-editorial text-xl font-bold text-[#1D3528]">
-                  <TrendingUp className="h-5 w-5 text-[#347653]" />
-                  დინამიკა ბოლო მცდელობებში
-                </h3>
-                {activeStats.trend.length === 0 ? (
-                  <p className="text-sm text-[#5C6B61]">
-                    დინამიკის გრაფიკი გამოჩნდება პირველი სავარჯიშოს შესრულების შემდეგ.
-                  </p>
-                ) : (
-                  <div className="flex h-44 items-end gap-3 pt-4">
-                    {activeStats.trend.map((pt, idx) => (
-                      <div key={idx} className="flex flex-1 flex-col items-center gap-1.5 h-full justify-end">
-                        <span className="text-[11px] font-bold text-[#214C38]">{pt.percentage}%</span>
-                        <div className="w-full max-w-[44px] rounded-t-xl bg-[#347653]/90 transition-all" style={{ height: `${Math.max(8, pt.percentage)}%` }} />
-                        <span className="text-[10px] text-[#616E65]">{pt.date}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Common mistakes & weak topics */}
-              <div className="paper-card rounded-3xl border border-[#DFDAC9] bg-[#FFFDF7] p-6 space-y-4">
-                <h3 className="font-editorial text-xl font-bold text-[#1D3528]">
-                  ხშირი შეცდომები და სუსტი თემები
-                </h3>
-                {activeStats.commonMistakes.length === 0 ? (
-                  <p className="text-sm text-[#5C6B61]">
-                    ამ მიმართულებით განმეორებადი სუსტი თემები ჯერ არ დაფიქსირებულა.
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {activeStats.commonMistakes.map((m) => (
-                      <div
-                        key={m.topic}
-                        className="flex items-center justify-between gap-3 rounded-xl bg-[#FCF5F4] border border-[#EBCBC7] px-4 py-2.5 text-sm"
-                      >
-                        <span className="font-medium text-[#4E2824]">{m.topic}</span>
-                        <span className="rounded-full bg-[#F5DDD9] px-2.5 py-0.5 text-xs font-bold text-[#7A2A24]">
-                          {m.count}×
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Study recommendations */}
-            {activeStats.recommendations.length > 0 && (
-              <div className="paper-card rounded-3xl border border-[#C6DBC9] bg-[#F3F8F4] p-6 space-y-3">
-                <h3 className="flex items-center gap-2 font-editorial text-xl font-bold text-[#214C38]">
-                  <Sparkles className="h-5 w-5" />
-                  პერსონალური რეკომენდაციები
-                </h3>
-                <div className="grid gap-3 md:grid-cols-3">
-                  {activeStats.recommendations.map((rec, idx) => (
-                    <div
-                      key={idx}
-                      className="flex flex-col justify-between rounded-2xl bg-white border border-[#D4E2D7] p-4 space-y-3"
-                    >
-                      <div>
-                        <div className="font-bold text-sm text-[#1D3528]">{rec.topic}</div>
-                        <p className="mt-1 text-xs leading-relaxed text-[#4D5F53]">{rec.reason}</p>
-                      </div>
-                      {rec.lessonId && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedLessonId(rec.lessonId || null);
-                            setActiveZone('theory');
-                          }}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[#347653] hover:underline"
-                        >
-                          გაკვეთილის გახსნა
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
               </div>
             )}
           </div>

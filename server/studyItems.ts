@@ -5,8 +5,66 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import multer from 'multer';
 import { COVERS_DIR, db, newId, nowIso, recordDailyActivity } from './db.ts';
-import { optionalAuth, requireAdmin } from './auth.ts';
+import { requireAdmin, requireAuth } from './auth.ts';
 import type { AuthedRequest } from './auth.ts';
+import {
+  UNIFIED_EXAM_FORMAT,
+  gradeComprehensionQuiz,
+  gradeEditingFullText,
+  inferEditingCategory,
+} from './gradingEngine.ts';
+import type { ComprehensionQuestionDef, EditableErrorDef } from './gradingEngine.ts';
+
+function parseAlternatives(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map((x) => String(x || '').trim()).filter(Boolean);
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x || '').trim()).filter(Boolean);
+    } catch {
+      return raw.split(/[\n;|]+/).map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function recordStudyMaterialAttempt(params: {
+  userId: string;
+  track: 'editing' | 'comprehension';
+  itemId: string;
+  title: string;
+  score: number;
+  maxScore: number;
+  percentage: number;
+  weakTopics: string[];
+  payload: unknown;
+  result: unknown;
+}): void {
+  try {
+    db.prepare(
+      `INSERT INTO curriculum_attempts (
+        id, user_id, track, exercise_id, exercise_title, selected_option, score, max_score,
+        percentage, weak_topics_json, payload_json, result_json, status, graded_score, source_type, created_at
+      ) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, 'graded', ?, 'study_material', ?)`
+    ).run(
+      newId(),
+      params.userId,
+      params.track,
+      params.itemId,
+      params.title,
+      params.score,
+      params.maxScore,
+      params.percentage,
+      JSON.stringify(params.weakTopics),
+      JSON.stringify(params.payload),
+      JSON.stringify(params.result),
+      params.score,
+      nowIso()
+    );
+  } catch {
+    // Fallback gracefully if column migration hasn't run yet in standalone tests
+  }
+}
 
 const VALID_TYPES = ['editing', 'terminology', 'comprehension'] as const;
 const VALID_STATUSES = ['draft', 'published', 'hidden'] as const;
@@ -82,6 +140,9 @@ function loadItemDetail(itemId: string, includeAnswers: boolean): Record<string,
         incorrectFragment: e.incorrect_fragment,
         correctFragment: e.correct_fragment,
         errorType: e.error_type,
+        category: inferEditingCategory(String(e.error_type ?? ''), String(e.category ?? '')),
+        points: Math.max(0.5, Number(e.points ?? 1) || 1),
+        alternatives: parseAlternatives(e.alternatives_json),
         explanation: e.explanation,
         sortOrder: Number(e.sort_order),
       }));
@@ -141,7 +202,9 @@ function loadItemDetail(itemId: string, includeAnswers: boolean): Record<string,
         prompt: q.prompt,
         skillTag: q.skill_tag,
         sortOrder: Number(q.sort_order),
-        ...(includeAnswers ? { explanation: q.explanation } : {}),
+        ...(includeAnswers
+          ? { explanation: q.explanation, sourceExcerpt: String(q.source_excerpt ?? '') }
+          : {}),
         options: opts.map((o) => ({
           id: o.id,
           label: o.label,
@@ -175,8 +238,10 @@ function saveTypeDetails(itemId: string, itemType: string, body: Record<string, 
     if (Array.isArray(body.errors)) {
       db.prepare('DELETE FROM editing_errors WHERE item_id = ?').run(itemId);
       const stmt = db.prepare(
-        `INSERT INTO editing_errors (id, item_id, incorrect_fragment, correct_fragment, error_type, explanation, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO editing_errors (
+           id, item_id, incorrect_fragment, correct_fragment, error_type,
+           category, points, alternatives_json, explanation, sort_order
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       body.errors.forEach((raw: unknown, idx: number) => {
         if (!raw || typeof raw !== 'object') return;
@@ -185,15 +250,11 @@ function saveTypeDetails(itemId: string, itemType: string, body: Record<string, 
         const cor = String(e.correctFragment ?? '').trim();
         const exp = String(e.explanation ?? '').trim();
         if (!inc && !cor && !exp) return;
-        stmt.run(
-          newId(),
-          itemId,
-          inc,
-          cor,
-          String(e.errorType ?? '').trim(),
-          exp,
-          idx + 1
-        );
+        const errType = String(e.errorType ?? '').trim();
+        const category = inferEditingCategory(errType, String(e.category ?? ''));
+        const pts = Math.max(0.5, Number(e.points ?? 1) || 1);
+        const alts = parseAlternatives(e.alternatives);
+        stmt.run(newId(), itemId, inc, cor, errType, category, pts, JSON.stringify(alts), exp, idx + 1);
       });
     }
   } else if (itemType === 'terminology') {
@@ -255,8 +316,8 @@ function saveTypeDetails(itemId: string, itemType: string, body: Record<string, 
     if (Array.isArray(body.questions)) {
       db.prepare('DELETE FROM comprehension_questions WHERE item_id = ?').run(itemId);
       const qStmt = db.prepare(
-        `INSERT INTO comprehension_questions (id, item_id, prompt, skill_tag, explanation, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?)`
+        `INSERT INTO comprehension_questions (id, item_id, prompt, skill_tag, explanation, source_excerpt, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       );
       const oStmt = db.prepare(
         `INSERT INTO comprehension_options (id, question_id, label, is_correct, sort_order)
@@ -274,6 +335,7 @@ function saveTypeDetails(itemId: string, itemType: string, body: Record<string, 
           prompt,
           String(q.skillTag ?? '').trim(),
           String(q.explanation ?? '').trim(),
+          String(q.sourceExcerpt ?? '').trim(),
           idx + 1
         );
         const options = Array.isArray(q.options) ? q.options : [];
@@ -293,7 +355,7 @@ export function createStudyItemsRouter(): express.Router {
   const router = express.Router();
 
   // Public list (admin can pass ?all=1 to see draft & hidden)
-  router.get('/api/study-items', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/study-items', requireAuth, (req: AuthedRequest, res: Response) => {
     const includeAll = req.user?.role === 'admin' && req.query.all === '1';
     const typeFilter = typeof req.query.type === 'string' && (VALID_TYPES as readonly string[]).includes(req.query.type)
       ? req.query.type
@@ -359,7 +421,7 @@ export function createStudyItemsRouter(): express.Router {
   });
 
   // Public detail (hides editing answers & comprehension keys for non-admin requests)
-  router.get('/api/study-items/:id', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/study-items/:id', requireAuth, (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id);
     const forAdmin = req.user?.role === 'admin' && req.query.admin === '1';
     const raw = db.prepare('SELECT status FROM study_items WHERE id = ?').get(id) as
@@ -375,8 +437,8 @@ export function createStudyItemsRouter(): express.Router {
     res.json({ item: detail });
   });
 
-  // Student check/reveal for Editing task (logs daily activity if signed in)
-  router.post('/api/study-items/:id/editing-check', optionalAuth, (req: AuthedRequest, res: Response) => {
+  // Student check/grade for Editing task via UNIFIED grading engine
+  router.post('/api/study-items/:id/editing-check', requireAuth, (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id);
     const item = db
       .prepare("SELECT id, title, status, item_type FROM study_items WHERE id = ? AND item_type = 'editing'")
@@ -387,33 +449,62 @@ export function createStudyItemsRouter(): express.Router {
       return;
     }
 
-    const det = db.prepare('SELECT corrected_text, extra_notes FROM editing_details WHERE item_id = ?').get(id) as
-      | { corrected_text: string; extra_notes: string }
-      | undefined;
+    const det = db
+      .prepare('SELECT original_text, corrected_text, extra_notes FROM editing_details WHERE item_id = ?')
+      .get(id) as { original_text: string; corrected_text: string; extra_notes: string } | undefined;
     const errs = db
       .prepare('SELECT * FROM editing_errors WHERE item_id = ? ORDER BY sort_order ASC, rowid ASC')
       .all(id) as Array<Record<string, unknown>>;
 
+    const mappedErrors: EditableErrorDef[] = errs.map((e) => ({
+      id: String(e.id),
+      incorrectFragment: String(e.incorrect_fragment ?? ''),
+      correctFragment: String(e.correct_fragment ?? ''),
+      errorType: String(e.error_type ?? ''),
+      category: inferEditingCategory(String(e.error_type ?? ''), String(e.category ?? '')),
+      points: Math.max(0.5, Number(e.points ?? 1) || 1),
+      alternatives: parseAlternatives(e.alternatives_json),
+      explanation: String(e.explanation ?? ''),
+      sortOrder: Number(e.sort_order ?? 0),
+    }));
+
+    const studentText = String(req.body?.studentText ?? req.body?.editedText ?? '');
+    const unified = gradeEditingFullText({
+      originalText: det?.original_text ?? '',
+      correctedText: det?.corrected_text ?? '',
+      studentText,
+      errors: mappedErrors,
+      maxScore: UNIFIED_EXAM_FORMAT.editingMaxScore,
+    });
+
     if (req.user) {
-      recordDailyActivity(req.user.id, `რედაქტირება: ${item.title}`);
+      recordDailyActivity(req.user.id, `რედაქტირება: ${item.title} (${unified.score}/${unified.maxScore})`);
+      if (studentText.trim().length > 0) {
+        recordStudyMaterialAttempt({
+          userId: req.user.id,
+          track: 'editing',
+          itemId: id,
+          title: item.title,
+          score: unified.score,
+          maxScore: unified.maxScore,
+          percentage: unified.percentage,
+          weakTopics: unified.weakTopics,
+          payload: { editedText: studentText },
+          result: { score: unified.score, maxScore: unified.maxScore, categoryScores: unified.categoryScores },
+        });
+      }
     }
 
     res.json({
-      correctedText: det?.corrected_text ?? '',
+      ...unified,
       extraNotes: det?.extra_notes ?? '',
-      errors: errs.map((e) => ({
-        id: e.id,
-        incorrectFragment: e.incorrect_fragment,
-        correctFragment: e.correct_fragment,
-        errorType: e.error_type,
-        explanation: e.explanation,
-        sortOrder: Number(e.sort_order),
-      })),
+      errors: mappedErrors,
+      savedToProfile: Boolean(req.user && studentText.trim().length > 0),
     });
   });
 
-  // Student submit for Text Comprehension task (server-side scoring + activity logging)
-  router.post('/api/study-items/:id/comprehension-submit', optionalAuth, (req: AuthedRequest, res: Response) => {
+  // Student submit for Text Comprehension task via UNIFIED grading engine
+  router.post('/api/study-items/:id/comprehension-submit', requireAuth, (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id);
     const item = db
       .prepare("SELECT id, title, status, item_type FROM study_items WHERE id = ? AND item_type = 'comprehension'")
@@ -426,53 +517,64 @@ export function createStudyItemsRouter(): express.Router {
 
     const answers = (req.body?.answers && typeof req.body.answers === 'object' ? req.body.answers : {}) as Record<
       string,
-      string[]
+      unknown
     >;
 
     const qs = db
       .prepare('SELECT * FROM comprehension_questions WHERE item_id = ? ORDER BY sort_order ASC, rowid ASC')
       .all(id) as Array<Record<string, unknown>>;
 
-    let score = 0;
-    const results = qs.map((q) => {
+    const questionDefs: ComprehensionQuestionDef[] = qs.map((q) => {
       const qid = String(q.id);
       const opts = db
         .prepare('SELECT * FROM comprehension_options WHERE question_id = ? ORDER BY sort_order ASC, rowid ASC')
         .all(qid) as Array<Record<string, unknown>>;
 
-      const correctIds = opts.filter((o) => Number(o.is_correct) === 1).map((o) => String(o.id));
-      const selected = Array.isArray(answers[qid]) ? answers[qid].map(String) : [];
-
-      const selSet = new Set(selected);
-      const corSet = new Set(correctIds);
-      const isCorrect = corSet.size > 0 && selSet.size === corSet.size && [...corSet].every((cid) => selSet.has(cid));
-      if (isCorrect) score += 1;
-
       return {
-        questionId: qid,
-        prompt: q.prompt,
-        skillTag: q.skill_tag,
-        isCorrect,
-        selectedOptionIds: selected,
-        correctOptionIds: correctIds,
-        explanation: q.explanation,
+        id: qid,
+        prompt: String(q.prompt ?? ''),
+        skillTag: String(q.skill_tag ?? ''),
+        explanation: String(q.explanation ?? ''),
+        sourceExcerpt: String(q.source_excerpt ?? ''),
+        points: 1,
         options: opts.map((o) => ({
-          id: o.id,
-          label: o.label,
+          id: String(o.id),
+          label: String(o.label ?? ''),
           isCorrect: Number(o.is_correct) === 1,
-          sortOrder: Number(o.sort_order),
+          sortOrder: Number(o.sort_order ?? 0),
         })),
       };
     });
 
-    const total = qs.length;
-    const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
+    const graded = gradeComprehensionQuiz(questionDefs, answers);
 
     if (req.user) {
-      recordDailyActivity(req.user.id, `ტექსტის გააზრება: ${item.title} (${percentage}%)`);
+      recordDailyActivity(req.user.id, `ტექსტის გააზრება: ${item.title} (${graded.percentage}%)`);
+      recordStudyMaterialAttempt({
+        userId: req.user.id,
+        track: 'comprehension',
+        itemId: id,
+        title: item.title,
+        score: graded.score,
+        maxScore: graded.maxScore,
+        percentage: graded.percentage,
+        weakTopics: graded.weakTopics,
+        payload: { answers },
+        result: { score: graded.score, maxScore: graded.maxScore, correctCount: graded.correctCount, wrongCount: graded.wrongCount },
+      });
     }
 
-    res.json({ score, total, percentage, results });
+    res.json({
+      score: graded.score,
+      total: graded.maxScore,
+      maxScore: graded.maxScore,
+      percentage: graded.percentage,
+      correctCount: graded.correctCount,
+      wrongCount: graded.wrongCount,
+      weakTopics: graded.weakTopics,
+      results: graded.results,
+      savedToProfile: Boolean(req.user),
+    });
   });
 
   // =========================================================================

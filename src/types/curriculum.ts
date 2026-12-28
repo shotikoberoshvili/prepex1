@@ -171,7 +171,11 @@ export interface EditingCategoryScore {
   label: string;
   score: number;
   maxScore: number;
+  earnedPoints?: number;
+  penaltyPoints?: number;
   fixedCount: number;
+  missedCount?: number;
+  wrongCount?: number;
   totalCount: number;
 }
 
@@ -182,6 +186,8 @@ export interface EditingSubmitResult {
   score: number;
   maxScore: number;
   percentage: number;
+  rawEarned?: number;
+  totalPenalty?: number;
   integrityOk: boolean;
   integrityNote: string;
   categoryScores: EditingCategoryScore[];
@@ -240,21 +246,24 @@ export interface EssayIssueFlag {
 export interface EssaySubmitResult {
   attemptId: string | null;
   savedToProfile: boolean;
+  status?: 'submitted' | 'graded';
+  awaitingAdminReview?: boolean;
+  message?: string;
   taskTitle: string;
   taskKind: 'full' | 'intro' | 'analysis' | 'actuality';
   selectedOption: 'A' | 'B';
   selectedTextTitle: string;
-  score: number;
+  score: number | null;
   maxScore: number;
-  percentage: number;
+  percentage: number | null;
   wordCount: number;
   paragraphCount: number;
   criteria: EssayCriterionResult[];
-  strengths: string[];
-  weaknesses: string[];
-  issueFlags: EssayIssueFlag[];
-  languageNotes: string[];
-  recommendations: string[];
+  strengths?: string[];
+  weaknesses?: string[];
+  issueFlags?: EssayIssueFlag[];
+  languageNotes?: string[];
+  recommendations?: string[];
   rubricNote: string;
   essayText: string;
 }

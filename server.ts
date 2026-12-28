@@ -21,6 +21,7 @@ import {
   todayDateStr,
 } from './server/db.ts';
 import {
+  clearSessionCookie,
   createSession,
   DESIGNATED_ADMIN_EMAIL,
   getUserById,
@@ -30,6 +31,7 @@ import {
   requireAdmin,
   requireAuth,
   revokeSession,
+  setSessionCookie,
   verifyEnvAdminPasscode,
   verifyPassword,
 } from './server/auth.ts';
@@ -128,7 +130,7 @@ app.use(createSimulationsRouter());
 app.use(createCurriculumRouter());
 
 // Stream uploaded MP3 with HTTP Range support for seeking
-app.get('/api/audio/:id/stream', (req: Request, res: Response) => {
+app.get('/api/audio/:id/stream', requireAuth, (req: Request, res: Response) => {
   const row = db
     .prepare('SELECT filename, mime_type, original_name FROM audio_files WHERE id = ?')
     .get(String(req.params.id)) as
@@ -250,6 +252,7 @@ app.post('/api/auth/admin-bootstrap', (req: Request, res: Response) => {
 
   setSetting('admin_claimed', '1');
   const token = createSession(userId);
+  setSessionCookie(res, token);
   res.status(201).json({ token, user: getUserById(userId) });
 });
 
@@ -277,6 +280,7 @@ app.post('/api/auth/register', (req: Request, res: Response) => {
   ).run(userId, parsed.data.firstName, parsed.data.lastName, parsed.data.targetYear ?? 2027, ts);
 
   const token = createSession(userId);
+  setSessionCookie(res, token);
   res.status(201).json({ token, user: getUserById(userId) });
 });
 
@@ -306,6 +310,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
 
   const token = createSession(row.id);
+  setSessionCookie(res, token);
   res.json({ token, user: getUserById(row.id) });
 });
 
@@ -313,6 +318,7 @@ app.post('/api/auth/logout', optionalAuth, (req: AuthedRequest, res: Response) =
   if (req.tokenHash) {
     revokeSession(req.tokenHash);
   }
+  clearSessionCookie(res);
   res.json({ ok: true });
 });
 
@@ -617,7 +623,7 @@ app.get('/api/dashboard', optionalAuth, (req: AuthedRequest, res: Response) => {
 // WORKS & CHAPTERS & 9 MATERIALS & AUDIO
 // =========================================================================
 
-app.get('/api/works', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/works', requireAuth, (req: AuthedRequest, res: Response) => {
   const includeAll = req.user?.role === 'admin' && req.query.all === '1';
   const rows = db
     .prepare(
@@ -646,7 +652,7 @@ app.get('/api/works', optionalAuth, (req: AuthedRequest, res: Response) => {
   });
 });
 
-app.get('/api/works/:id', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/works/:id', requireAuth, (req: AuthedRequest, res: Response) => {
   const work = db
     .prepare(
       `SELECT w.id, w.title, w.author, w.description, w.cover_url, w.sort_order, w.is_published, w.updated_at
@@ -913,7 +919,7 @@ app.delete('/api/admin/chapters/:id', requireAdmin, (req: AuthedRequest, res: Re
 });
 
 // Get Chapter Detail with all 9 components & MP3 audio
-app.get('/api/chapters/:id', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/chapters/:id', requireAuth, (req: AuthedRequest, res: Response) => {
   const chId = String(req.params.id);
   const ch = db
     .prepare(
@@ -1156,7 +1162,7 @@ app.put('/api/audio/:id/position', requireAuth, (req: AuthedRequest, res: Respon
 // EXAMS & QUESTIONS & SUBMISSIONS
 // =========================================================================
 
-app.get('/api/exams', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/exams', requireAuth, (req: AuthedRequest, res: Response) => {
   const includeAll = req.user?.role === 'admin' && req.query.all === '1';
   const rows = db
     .prepare(
@@ -1185,7 +1191,7 @@ app.get('/api/exams', optionalAuth, (req: AuthedRequest, res: Response) => {
   });
 });
 
-app.get('/api/exams/:id', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/exams/:id', requireAuth, (req: AuthedRequest, res: Response) => {
   const examId = String(req.params.id);
   const forAdmin = req.user?.role === 'admin' && req.query.admin === '1';
   const exam = db.prepare('SELECT * FROM exams WHERE id = ?').get(examId) as Record<string, unknown> | undefined;
@@ -1243,7 +1249,7 @@ app.get('/api/exams/:id', optionalAuth, (req: AuthedRequest, res: Response) => {
   });
 });
 
-app.post('/api/exams/:id/submit', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/exams/:id/submit', requireAuth, (req: AuthedRequest, res: Response) => {
   const examId = String(req.params.id);
   const exam = db.prepare('SELECT id, title, is_published FROM exams WHERE id = ?').get(examId) as
     | { id: string; title: string; is_published: number }
@@ -2022,7 +2028,7 @@ app.put('/api/admin/users/:id/role', requireAdmin, (req: AuthedRequest, res: Res
 const PRACTICE_ICONS = ['book', 'pencil', 'sparkles', 'file-text', 'headphones', 'timer', 'graduation-cap', 'brain'] as const;
 const PRACTICE_ROUTES = ['practice', 'library', 'exam'] as const;
 
-app.get('/api/practice/modules', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/practice/modules', requireAuth, (req: AuthedRequest, res: Response) => {
   const includeAll = req.user?.role === 'admin' && req.query.all === '1';
   const rows = db
     .prepare(
@@ -2050,7 +2056,7 @@ app.get('/api/practice/modules', optionalAuth, (req: AuthedRequest, res: Respons
   });
 });
 
-app.get('/api/practice/modules/:id/questions', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.get('/api/practice/modules/:id/questions', requireAuth, (req: AuthedRequest, res: Response) => {
   const moduleId = String(req.params.id);
   const forAdmin = req.user?.role === 'admin' && req.query.admin === '1';
   const mod = db.prepare('SELECT id, title, is_published FROM practice_modules WHERE id = ?').get(moduleId) as
@@ -2094,7 +2100,7 @@ app.get('/api/practice/modules/:id/questions', optionalAuth, (req: AuthedRequest
   res.json({ questions });
 });
 
-app.post('/api/practice/questions/:id/check', optionalAuth, (req: AuthedRequest, res: Response) => {
+app.post('/api/practice/questions/:id/check', requireAuth, (req: AuthedRequest, res: Response) => {
   const qId = String(req.params.id);
   const q = db
     .prepare(

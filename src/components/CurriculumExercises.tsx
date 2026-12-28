@@ -9,7 +9,6 @@ import {
   Info,
   PenTool,
   RotateCcw,
-  Sparkles,
   XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
@@ -603,18 +602,33 @@ export function EditingExerciseRunner({
             )}
 
             {/* Category score breakdown */}
+            {(result.rawEarned !== undefined || result.totalPenalty !== undefined) && (
+              <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+                <span className="rounded-full bg-[#EAF4ED] px-3 py-1 text-[#214C38]">
+                  მიღებული: +{result.rawEarned ?? 0} ქ.
+                </span>
+                <span className="rounded-full bg-[#FCEFEE] px-3 py-1 text-[#8F2B27]">
+                  დაკლებული (არასწორი / ზედმეტი): −{result.totalPenalty ?? 0} ქ.
+                </span>
+                <span className="rounded-full bg-[#F5F2E8] px-3 py-1 text-[#4E5A50]">
+                  გამოტოვებული: 0 ქ. (დამატებითი მინუსის გარეშე)
+                </span>
+              </div>
+            )}
+
             <div className="grid gap-3 md:grid-cols-3">
               {result.categoryScores.map((cat) => {
                 const pct = cat.maxScore > 0 ? Math.round((cat.score / cat.maxScore) * 100) : 0;
                 return (
                   <div key={cat.key} className="rounded-2xl border border-[#E2DDD0] bg-[#FAF8F1] p-4 space-y-2">
                     <div className="text-xs font-semibold text-[#4D5D52]">{cat.label}</div>
-                    <div className="flex items-baseline justify-between">
+                    <div className="flex items-baseline justify-between gap-2">
                       <span className="text-xl font-bold text-[#1D3528]">
                         {cat.score} / {cat.maxScore} ქ.
                       </span>
                       <span className="text-xs text-[#5B685E]">
                         {cat.fixedCount}/{cat.totalCount} გასწორებული
+                        {cat.penaltyPoints && cat.penaltyPoints > 0 ? ` · −${cat.penaltyPoints}` : ''}
                       </span>
                     </div>
                     <div className="h-2 w-full rounded-full bg-[#E5E1D6] overflow-hidden">
@@ -971,19 +985,18 @@ export function EssayTaskRunner({
                 className="inline-flex items-center gap-2 rounded-full bg-[#347653] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285E42] disabled:opacity-50"
               >
                 <PenTool className="h-4 w-4" />
-                {submitting ? 'ფასდება...' : 'ნაშრომის შეფასება'}
+                {submitting ? 'იგზავნება...' : 'ნაშრომის ჩაბარება ადმინისტრატორთან'}
               </button>
             </div>
           </div>
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Score header */}
-          <div className="paper-card rounded-3xl border border-[#DFDAC9] bg-[#FFFDF7] p-6 sm:p-8 shadow-sm space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="paper-card rounded-3xl border border-[#C3DEC5] bg-[#FFFDF7] p-6 sm:p-8 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#347653]">
-                  შეფასება · ტექსტი {result.selectedOption}: {result.selectedTextTitle}
+                  ჩაბარებულია · ტექსტი {result.selectedOption}: {result.selectedTextTitle}
                 </p>
                 <h2 className="mt-1 font-editorial text-2xl sm:text-3xl font-bold text-[#1D3528]">
                   {result.taskTitle}
@@ -992,48 +1005,32 @@ export function EssayTaskRunner({
                   {result.wordCount} სიტყვა · {result.paragraphCount} აბზაცი
                 </p>
               </div>
-              <div className={`rounded-2xl px-6 py-4 text-center ${scoreTone(result.percentage).bg}`}>
-                <div className={`text-3xl font-bold ${scoreTone(result.percentage).text}`}>
-                  {result.score} / {result.maxScore}
-                </div>
-                <div className="text-xs font-semibold text-[#3C4E43] mt-0.5">
-                  Prepex-ის ქულა ({result.percentage}%)
-                </div>
+              <div className="rounded-2xl border border-[#E6CE9A] bg-[#FBF6E8] px-5 py-3.5 text-center">
+                <div className="text-sm font-bold text-[#6A5212]">შეფასების მოლოდინში</div>
+                <div className="text-xs text-[#7D662A] mt-0.5">მაქსიმუმი: {result.maxScore} ქ.</div>
               </div>
             </div>
 
-            <div className="flex items-start gap-2 rounded-2xl border border-[#E6CE9A] bg-[#FBF6E8] px-4 py-3 text-xs leading-relaxed text-[#644D12]">
-              <Info className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{result.rubricNote}</span>
+            <div className="rounded-2xl border border-[#BED7C5] bg-[#F2F8F3] px-5 py-4 text-sm leading-relaxed text-[#1E4530] flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#347653]" />
+              <span>
+                {result.message ||
+                  'თემა ჩაბარებულია და გადაგზავნილია ადმინისტრატორთან შესაფასებლად — ავტომატური გამოგონილი ქულა არ იწერება.'}
+              </span>
             </div>
 
-            {/* Criteria bars */}
-            <div className="grid gap-3 md:grid-cols-2">
-              {result.criteria.map((c) => {
-                const pct = c.maxScore > 0 ? Math.round((c.score / c.maxScore) * 100) : 0;
-                return (
-                  <div key={c.key} className="rounded-2xl border border-[#E2DDD0] bg-[#FAF8F1] p-4 space-y-2">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#1D3528]">{c.label}</span>
-                      <span className="text-sm font-bold text-[#214C38] shrink-0">
-                        {c.score} / {c.maxScore}
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#E5E1D6]">
-                      <div
-                        className={`h-full rounded-full ${scoreTone(pct).bar}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <p className="text-xs leading-relaxed text-[#4B5A50]">{c.feedback}</p>
-                  </div>
-                );
-              })}
+            <div className="rounded-2xl border border-[#DFDAC9] bg-white p-5 space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#59685E]">
+                შენი ჩაბარებული ნაშრომი
+              </h3>
+              <p className="text-[15px] leading-[1.85] text-[#24352B] whitespace-pre-wrap">
+                {result.essayText}
+              </p>
             </div>
 
             {!result.savedToProfile && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4E2D7] bg-[#F3F8F4] px-4 py-3 text-sm text-[#2A4234]">
-                <span>ნაშრომის შედეგის შესანახად შედი ანგარიშში.</span>
+                <span>ნაშრომის შესანახად და ადმინისტრატორის შეფასების მისაღებად შედი ანგარიშში.</span>
                 <button
                   type="button"
                   onClick={onOpenAuth}
@@ -1051,7 +1048,7 @@ export function EssayTaskRunner({
                 className="inline-flex items-center gap-2 rounded-full border border-[#347653] bg-white px-5 py-2.5 text-sm font-semibold text-[#214C38] hover:bg-[#EDF5EF]"
               >
                 <RotateCcw className="h-4 w-4" />
-                ნაშრომის გაუმჯობესება
+                ახალი ვერსიის დაწერა
               </button>
               <button
                 type="button"
@@ -1060,71 +1057,6 @@ export function EssayTaskRunner({
               >
                 სხვა დავალებებზე გადასვლა
               </button>
-            </div>
-          </div>
-
-          {/* Strengths / Weaknesses */}
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-2xl border border-[#C3DBC9] bg-[#F2F8F3] p-5 space-y-2">
-              <h3 className="flex items-center gap-2 font-bold text-[#214C38]">
-                <CheckCircle2 className="h-4 w-4" />
-                ძლიერი მხარეები
-              </h3>
-              <ul className="space-y-1.5 text-sm text-[#253D2F]">
-                {result.strengths.map((s, idx) => (
-                  <li key={idx}>• {s}</li>
-                ))}
-              </ul>
-            </div>
-            <div className="rounded-2xl border border-[#E8C5C2] bg-[#FCF5F4] p-5 space-y-2">
-              <h3 className="flex items-center gap-2 font-bold text-[#7A2A24]">
-                <AlertTriangle className="h-4 w-4" />
-                გასაუმჯობესებელი მხარეები
-              </h3>
-              <ul className="space-y-1.5 text-sm text-[#572A27]">
-                {result.weaknesses.length > 0 ? (
-                  result.weaknesses.map((w, idx) => <li key={idx}>• {w}</li>)
-                ) : (
-                  <li>• არსებითი სუსტი მხარე არ გამოკვეთილა — გადაამოწმე სტილისტური დეტალები.</li>
-                )}
-              </ul>
-            </div>
-          </div>
-
-          {result.issueFlags.length > 0 && (
-            <div className="rounded-2xl border border-[#E6CE9A] bg-[#FBF6E8] p-5 space-y-2.5">
-              <h3 className="font-bold text-[#6A5212]">კონკრეტული შენიშვნები ტექსტში</h3>
-              <div className="space-y-2">
-                {result.issueFlags.map((flag, idx) => (
-                  <div key={idx} className="rounded-xl bg-white px-4 py-2.5 border border-[#EADBB6] text-sm">
-                    <span className="font-semibold text-[#6A5212]">[{flag.category}] </span>
-                    <span className="italic text-[#2B332E]">„{flag.excerpt}“</span>
-                    <span className="text-[#4F564F]"> — {flag.message}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-2xl border border-[#DFDAC9] bg-[#FFFDF7] p-5 space-y-2">
-              <h3 className="font-bold text-[#1D3528]">ენობრივი შენიშვნები</h3>
-              <ul className="space-y-1.5 text-sm text-[#3F4E44]">
-                {result.languageNotes.map((n, idx) => (
-                  <li key={idx}>• {n}</li>
-                ))}
-              </ul>
-            </div>
-            <div className="rounded-2xl border border-[#C9DEC9] bg-[#F5F9F5] p-5 space-y-2">
-              <h3 className="flex items-center gap-2 font-bold text-[#214C38]">
-                <Sparkles className="h-4 w-4" />
-                როგორ გააუმჯობესო ნაშრომი
-              </h3>
-              <ul className="space-y-1.5 text-sm text-[#2A3F32]">
-                {result.recommendations.map((r, idx) => (
-                  <li key={idx}>• {r}</li>
-                ))}
-              </ul>
             </div>
           </div>
         </div>

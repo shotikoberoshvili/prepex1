@@ -103,6 +103,42 @@ export function getUserById(userId: string): AuthUserRecord | null {
   };
 }
 
+export const SESSION_COOKIE_NAME = 'prepex_session';
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
+
+export function setSessionCookie(res: Response, token: string): void {
+  res.append(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${SESSION_MAX_AGE_SECONDS}`
+  );
+}
+
+export function clearSessionCookie(res: Response): void {
+  res.append(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`
+  );
+}
+
+function parseCookieHeader(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === name) {
+      const raw = part.slice(eqIdx + 1).trim();
+      try {
+        return raw ? decodeURIComponent(raw) : null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
 function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (typeof header === 'string' && header.startsWith('Bearer ')) {
@@ -112,12 +148,45 @@ function extractBearerToken(req: Request): string | null {
   return null;
 }
 
+function isSameOriginOrCustomHeader(req: Request): boolean {
+  if (req.headers['x-requested-with'] === 'PREPEX') return true;
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string' || !origin) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const forwardedHost = typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim().toLowerCase()
+      : '';
+    const hostHeader = typeof req.headers.host === 'string' ? req.headers.host.trim().toLowerCase() : '';
+    return Boolean(
+      (forwardedHost && originHost === forwardedHost) ||
+      (hostHeader && originHost === hostHeader)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
-  const token = extractBearerToken(req);
+  const bearerToken = extractBearerToken(req);
+  const cookieToken = bearerToken ? null : parseCookieHeader(req.headers.cookie, SESSION_COOKIE_NAME);
+  const token = bearerToken || cookieToken;
   if (!token) {
     next();
     return;
   }
+
+  // Enforce CSRF check on cookie-authenticated state-changing requests
+  const method = req.method.toUpperCase();
+  if (
+    cookieToken &&
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+    !isSameOriginOrCustomHeader(req)
+  ) {
+    next();
+    return;
+  }
+
   const tokenHash = hashToken(token);
   const sess = db
     .prepare('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?')

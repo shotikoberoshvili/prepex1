@@ -8,6 +8,7 @@ import {
   Circle,
   FileEdit,
   Headphones,
+  Lightbulb,
   Search,
   Sparkles,
 } from 'lucide-react';
@@ -33,15 +34,18 @@ import {
   StudyTypeBadge,
   TerminologyStudentView,
 } from './StudyItemViews';
+import { LearningCenterView } from './LearningCenterView';
+import type { CurriculumTrack } from '../types/curriculum';
 
 interface LibraryViewProps {
   user: AuthUser | null;
   initialWorkId?: string | null;
   initialChapterId?: string | null;
   initialComponentKey?: ComponentKey | null;
-  initialTab?: 'works' | StudyItemType;
+  initialTab?: 'works' | 'theory' | StudyItemType;
   onActivityRecorded: () => void;
   onOpenAuth: () => void;
+  onOpenSimulationTrack?: (track: CurriculumTrack) => void;
 }
 
 export function LibraryView({
@@ -52,8 +56,9 @@ export function LibraryView({
   initialTab = 'works',
   onActivityRecorded,
   onOpenAuth,
+  onOpenSimulationTrack,
 }: LibraryViewProps) {
-  const [sectionTab, setSectionTab] = useState<'works' | StudyItemType>(initialTab);
+  const [sectionTab, setSectionTab] = useState<'works' | 'theory' | StudyItemType>(initialTab);
   const [works, setWorks] = useState<WorkSummary[]>([]);
   const [studyItems, setStudyItems] = useState<StudyItemSummary[]>([]);
   const [studyCategories, setStudyCategories] = useState<string[]>([]);
@@ -150,7 +155,7 @@ export function LibraryView({
 
   useEffect(() => {
     setSelectedCategory('');
-    if (sectionTab !== 'works') {
+    if (sectionTab !== 'works' && sectionTab !== 'theory') {
       loadStudyItems(sectionTab);
     }
   }, [sectionTab]);
@@ -224,7 +229,7 @@ export function LibraryView({
   if (selectedStudyItem) {
     const closeItem = () => {
       setSelectedStudyItem(null);
-      if (sectionTab !== 'works') loadStudyItems(sectionTab);
+      if (sectionTab !== 'works' && sectionTab !== 'theory') loadStudyItems(sectionTab);
     };
     if (selectedStudyItem.itemType === 'editing') {
       return (
@@ -564,11 +569,12 @@ export function LibraryView({
   // VIEW 1: UNIFIED STUDY MATERIALS HUB (Works + Editing + Terminology + Reading)
   // =========================================================================
   const tabDefs: Array<{
-    id: 'works' | StudyItemType;
+    id: 'works' | 'theory' | StudyItemType;
     label: string;
     icon: React.ComponentType<{ size?: number }>;
   }> = [
     { id: 'works', label: 'ნაწარმოებები', icon: BookOpen },
+    { id: 'theory', label: 'თეორია და წესები', icon: Lightbulb },
     { id: 'editing', label: 'რედაქტირება', icon: FileEdit },
     { id: 'terminology', label: 'ტერმინოლოგია', icon: Sparkles },
     { id: 'comprehension', label: 'ტექსტის გააზრება', icon: BookOpenCheck },
@@ -621,7 +627,7 @@ export function LibraryView({
           ))}
         </div>
 
-        {sectionTab !== 'works' && studyCategories.length > 0 && (
+        {sectionTab !== 'works' && sectionTab !== 'theory' && studyCategories.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -658,7 +664,14 @@ export function LibraryView({
         </div>
       )}
 
-      {sectionTab === 'works' ? (
+      {sectionTab === 'theory' ? (
+        <LearningCenterView
+          user={user}
+          onActivityRecorded={onActivityRecorded}
+          onOpenAuth={onOpenAuth}
+          onOpenSimulationTrack={onOpenSimulationTrack}
+        />
+      ) : sectionTab === 'works' ? (
         loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             <div className="h-72 rounded-2xl bg-[#E8EDE8] animate-pulse" />

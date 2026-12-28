@@ -35,11 +35,65 @@ export const SIM_SKILL_TAGS = [
   'შინაარსობრივი ანალიზი',
 ] as const;
 
+export interface SimEditingCategoryScore {
+  key: 'grammar' | 'style' | 'punctuation';
+  label: string;
+  maxScore: number;
+  earnedPoints: number;
+  penaltyPoints: number;
+  score: number;
+  fixedCount: number;
+  missedCount: number;
+  wrongCount: number;
+  totalCount: number;
+}
+
+export interface SimEditingErrorEval {
+  id: string;
+  incorrectFragment: string;
+  correctFragment: string;
+  errorType: string;
+  category: 'grammar' | 'style' | 'punctuation';
+  points: number;
+  alternatives: string[];
+  explanation: string;
+  status: 'fixed' | 'missed' | 'wrong_fix';
+}
+
+export interface SimEditingUnnecessaryItem {
+  fragment: string;
+  reason: string;
+  penalty: number;
+  category: 'grammar' | 'style' | 'punctuation';
+}
+
+export interface SimStage1Result {
+  score: number;
+  maxScore: number;
+  percentage: number;
+  rawEarned: number;
+  totalPenalty: number;
+  integrityOk: boolean;
+  integrityNote: string;
+  categoryScores: SimEditingCategoryScore[];
+  fixedErrors: SimEditingErrorEval[];
+  missedErrors: SimEditingErrorEval[];
+  wrongFixes: SimEditingErrorEval[];
+  unnecessaryEdits: SimEditingUnnecessaryItem[];
+  studentText: string;
+  originalText: string;
+  correctedText: string;
+  weakTopics: string[];
+}
+
 export interface SimEditingError {
   id: string;
   incorrectFragment: string;
   correctFragment: string;
   errorType: string;
+  category?: 'grammar' | 'style' | 'punctuation';
+  points?: number;
+  alternatives?: string[];
   explanation: string;
   sortOrder: number;
 }
@@ -56,6 +110,7 @@ export interface SimCompQuestion {
   prompt: string;
   skillTag: string;
   explanation?: string;
+  sourceExcerpt?: string;
   points: number;
   sortOrder: number;
   options: SimCompOption[];
@@ -105,15 +160,21 @@ export interface SimAttemptSummary {
   id: string;
   simulationId: string;
   simulationTitle: string;
+  practiceMode?: string;
   userId?: string | null;
   userName?: string;
   userEmail?: string;
   status: SimAttemptStatus;
   currentStage: 1 | 2 | 3;
+  stage1Score?: number | null;
+  stage1MaxScore?: number;
   stage2Score: number;
   stage2MaxScore: number;
   essayScore: number | null;
   essayMaxScore: number;
+  totalScore?: number;
+  totalMaxScore?: number;
+  isFinalTotal?: boolean;
   totalTimeSec: number;
   submittedAt: string | null;
   gradedAt: string | null;
@@ -130,6 +191,7 @@ export interface SimCompResultItem {
   selectedOptionIds: string[];
   correctOptionIds: string[];
   explanation: string;
+  sourceExcerpt?: string;
   options: SimCompOption[];
 }
 
@@ -137,6 +199,7 @@ export interface SimAttemptResult {
   id: string | null;
   simulationId: string;
   simulationTitle: string;
+  practiceMode?: string;
   status: SimAttemptStatus;
   savedToProfile: boolean;
   userName?: string;
@@ -147,6 +210,9 @@ export interface SimAttemptResult {
   // Stage 1
   stage1StudentText: string;
   stage1TimeSec: number;
+  stage1Score?: number;
+  stage1MaxScore?: number;
+  stage1Result?: SimStage1Result;
   editingOriginalText: string;
   editingCorrectedText: string;
   editingExtraNotes: string;
@@ -166,5 +232,10 @@ export interface SimAttemptResult {
   stage3EssayText: string;
   stage3TimeSec: number;
   essayScore: number | null;
+  essayCriteriaScores?: Record<string, number> | null;
   essayAdminComment: string;
+  // Combined
+  totalScore?: number;
+  totalMaxScore?: number;
+  isFinalTotal?: boolean;
 }

@@ -74,6 +74,9 @@ export interface EditingErrorItem {
   incorrectFragment: string;
   correctFragment: string;
   errorType: string;
+  category?: 'grammar' | 'style' | 'punctuation';
+  points?: number;
+  alternatives?: string[];
   explanation: string;
   sortOrder: number;
 }
@@ -105,6 +108,7 @@ export interface ComprehensionQuestionItem {
   prompt: string;
   skillTag: string;
   explanation?: string;
+  sourceExcerpt?: string;
   sortOrder: number;
   options: ComprehensionOptionItem[];
 }
@@ -130,26 +134,72 @@ export interface StudyItemDetail extends StudyItemSummary {
   questions?: ComprehensionQuestionItem[];
 }
 
+export interface EditingCheckCategoryScore {
+  key: 'grammar' | 'style' | 'punctuation';
+  label: string;
+  maxScore: number;
+  earnedPoints: number;
+  penaltyPoints: number;
+  score: number;
+  fixedCount: number;
+  missedCount: number;
+  wrongCount: number;
+  totalCount: number;
+}
+
+export interface EditingCheckEvalItem {
+  id: string;
+  incorrectFragment: string;
+  correctFragment: string;
+  errorType: string;
+  category: 'grammar' | 'style' | 'punctuation';
+  points: number;
+  alternatives: string[];
+  explanation: string;
+  status: 'fixed' | 'missed' | 'wrong_fix';
+}
+
 export interface EditingCheckResult {
+  score?: number;
+  maxScore?: number;
+  percentage?: number;
+  rawEarned?: number;
+  totalPenalty?: number;
+  integrityOk?: boolean;
+  integrityNote?: string;
+  categoryScores?: EditingCheckCategoryScore[];
+  fixedErrors?: EditingCheckEvalItem[];
+  missedErrors?: EditingCheckEvalItem[];
+  wrongFixes?: EditingCheckEvalItem[];
+  unnecessaryEdits?: Array<{ fragment: string; reason: string; penalty: number; category: string }>;
   correctedText: string;
   extraNotes: string;
   errors: EditingErrorItem[];
+  savedToProfile?: boolean;
 }
 
 export interface ComprehensionQuestionResult {
   questionId: string;
   prompt: string;
   skillTag: string;
+  points?: number;
+  earnedPoints?: number;
   isCorrect: boolean;
   selectedOptionIds: string[];
   correctOptionIds: string[];
   explanation: string;
+  sourceExcerpt?: string;
   options: ComprehensionOptionItem[];
 }
 
 export interface ComprehensionSubmitResult {
   score: number;
   total: number;
+  maxScore?: number;
   percentage: number;
+  correctCount?: number;
+  wrongCount?: number;
+  weakTopics?: string[];
+  savedToProfile?: boolean;
   results: ComprehensionQuestionResult[];
 }

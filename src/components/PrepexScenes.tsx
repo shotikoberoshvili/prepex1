@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, useScroll, useTransform } from 'framer-motion';
+import { motion, useReducedMotion, useScroll, useSpring, useTransform } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { CalendarClock } from 'lucide-react';
@@ -683,23 +683,38 @@ export function KineticManifestoScene() {
 export function MagicalCityAirshipScene() {
   const sectionRef = useRef<HTMLElement | null>(null);
   const isMobile = useIsMobile();
+  const prefersReducedMotion = useReducedMotion();
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     offset: ['start end', 'end start'],
   });
 
+  // Spring-damped scroll progress for silky, effortless flight gliding
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 65,
+    damping: 22,
+    mass: 0.6,
+    restDelta: 0.001,
+  });
+
   const airshipX = useTransform(
-    scrollYProgress,
-    [0.08, 0.88],
-    isMobile ? ['24vw', '-24vw'] : ['52vw', '-48vw']
+    smoothProgress,
+    [0.05, 0.92],
+    isMobile ? ['26vw', '-26vw'] : ['42vw', '-40vw']
   );
   const airshipY = useTransform(
-    scrollYProgress,
-    [0.08, 0.5, 0.88],
-    isMobile ? ['10px', '-14px', '-2px'] : ['18px', '-24px', '-6px']
+    smoothProgress,
+    [0.05, 0.48, 0.92],
+    isMobile ? ['14px', '-12px', '10px'] : ['24px', '-22px', '14px']
   );
-  const hillsFarY = useTransform(scrollYProgress, [0, 1], [30, -18]);
-  const cityFrontY = useTransform(scrollYProgress, [0, 1], [14, -10]);
+  // Subtle aerodynamic pitch (propeller/nose points left: +deg climbs, -deg gently glides down)
+  const airshipRotate = useTransform(
+    smoothProgress,
+    [0.05, 0.48, 0.92],
+    [2.2, 0, -2.0]
+  );
+  const hillsFarY = useTransform(smoothProgress, [0, 1], [22, -14]);
+  const cityFrontY = useTransform(smoothProgress, [0, 1], [10, -8]);
 
   return (
     <section
@@ -747,8 +762,12 @@ export function MagicalCityAirshipScene() {
 
       {/* Scroll-driven FLYING WINGED BOOK-AIRSHIP piloted by exact original PIPO! */}
       <motion.div
-        style={{ x: airshipX, y: airshipY }}
-        className="pointer-events-none absolute top-[10%] sm:top-[16%] left-1/2 -translate-x-1/2 z-20 w-[min(80vw,310px)] sm:w-[460px] md:w-[540px]"
+        style={
+          prefersReducedMotion
+            ? { x: 0, y: 0, rotate: 0 }
+            : { x: airshipX, y: airshipY, rotate: airshipRotate }
+        }
+        className="pointer-events-none absolute top-[9%] sm:top-[13%] left-1/2 -translate-x-1/2 z-20 w-[min(64vw,245px)] sm:w-[320px] md:w-[375px] lg:w-[405px] will-change-transform"
         aria-hidden="true"
       >
         <div className="animate-prepex-airship-bob">
@@ -909,15 +928,15 @@ export function MagicalCityAirshipScene() {
         </svg>
 
         <motion.div
-          initial={{ opacity: 0, scale: 0.88, y: 12 }}
+          initial={{ opacity: 0, scale: 0.92, y: 10 }}
           whileInView={{ opacity: 1, scale: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.4 }}
-          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          className="absolute -top-[18%] sm:top-[6%] inset-x-3 mx-auto sm:inset-x-auto sm:mx-0 sm:left-[52%] sm:-translate-x-1/2 z-20 max-w-[min(88vw,280px)] sm:max-w-[300px]"
+          viewport={{ once: true, amount: 0.35 }}
+          transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+          className="absolute -top-[18%] sm:-top-[8%] inset-x-3 mx-auto sm:inset-x-auto sm:mx-0 sm:left-[52.5%] sm:-translate-x-1/2 z-20 max-w-[min(90vw,300px)] sm:max-w-[328px]"
         >
           <div className="relative rounded-3xl bg-[#FFFDF7] px-4 py-3 sm:px-5 sm:py-3.5 text-center shadow-[0_14px_30px_rgba(33,76,56,0.18)] border-2 border-[#347653]">
-            <p className="font-editorial text-[clamp(0.76rem,3.1vw,0.875rem)] font-bold leading-snug text-[#214C38]">
-              სულ მინდოდა, გამოცდისთვის მშვიდად მომემზადებინა!
+            <p className="font-editorial text-[clamp(0.8rem,3.2vw,0.94rem)] font-bold leading-snug text-[#214C38]">
+              ხომ გითხარი, მაინც ჩააბარებ ეროვნულებს-მეთქი!
             </p>
             <span
               aria-hidden="true"

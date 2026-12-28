@@ -427,7 +427,7 @@ export function initSchema(): void {
       essay_prompt TEXT NOT NULL DEFAULT '',
       essay_instructions TEXT NOT NULL DEFAULT '',
       essay_criteria TEXT NOT NULL DEFAULT '',
-      essay_max_score REAL NOT NULL DEFAULT 34,
+      essay_max_score REAL NOT NULL DEFAULT 32,
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL

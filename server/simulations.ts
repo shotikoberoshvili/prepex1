@@ -5,8 +5,80 @@ import express from 'express';
 import type { Response } from 'express';
 import multer from 'multer';
 import { COVERS_DIR, db, newId, nowIso, recordDailyActivity } from './db.ts';
-import { optionalAuth, requireAdmin, requireAuth } from './auth.ts';
+import { requireAdmin, requireAuth } from './auth.ts';
 import type { AuthedRequest } from './auth.ts';
+import {
+  UNIFIED_EXAM_FORMAT,
+  gradeComprehensionQuiz,
+  gradeEditingFullText,
+  inferEditingCategory,
+  runSafeUnifiedMigrations,
+} from './gradingEngine.ts';
+import type { ComprehensionQuestionDef, EditableErrorDef } from './gradingEngine.ts';
+
+function parseAlternatives(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map((x) => String(x || '').trim()).filter(Boolean);
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x || '').trim()).filter(Boolean);
+    } catch {
+      return raw.split(/[\n;|]+/).map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function parseJsonSafe<T>(raw: unknown, fallback: T): T {
+  try {
+    if (typeof raw !== 'string' || !raw.trim()) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function mapSimErrors(errs: Array<Record<string, unknown>>): EditableErrorDef[] {
+  return errs.map((e) => ({
+    id: String(e.id),
+    incorrectFragment: String(e.incorrect_fragment ?? ''),
+    correctFragment: String(e.correct_fragment ?? ''),
+    errorType: String(e.error_type ?? ''),
+    category: inferEditingCategory(String(e.error_type ?? ''), String(e.category ?? '')),
+    points: Math.max(0.5, Number(e.points ?? 1) || 1),
+    alternatives: parseAlternatives(e.alternatives_json),
+    explanation: String(e.explanation ?? ''),
+    sortOrder: Number(e.sort_order ?? 0),
+  }));
+}
+
+function loadSimCompQuestions(simId: string): ComprehensionQuestionDef[] {
+  const qs = db
+    .prepare('SELECT * FROM sim_comp_questions WHERE simulation_id = ? ORDER BY sort_order ASC, rowid ASC')
+    .all(simId) as Array<Record<string, unknown>>;
+
+  return qs.map((q) => {
+    const qid = String(q.id);
+    const opts = db
+      .prepare('SELECT * FROM sim_comp_options WHERE question_id = ? ORDER BY sort_order ASC, rowid ASC')
+      .all(qid) as Array<Record<string, unknown>>;
+
+    return {
+      id: qid,
+      prompt: String(q.prompt ?? ''),
+      skillTag: String(q.skill_tag ?? ''),
+      explanation: String(q.explanation ?? ''),
+      sourceExcerpt: String(q.source_excerpt ?? ''),
+      points: Math.max(0.5, Number(q.points ?? 1) || 1),
+      options: opts.map((o) => ({
+        id: String(o.id),
+        label: String(o.label ?? ''),
+        isCorrect: Number(o.is_correct) === 1,
+        sortOrder: Number(o.sort_order ?? 0),
+      })),
+    };
+  });
+}
 
 const VALID_STATUSES = ['draft', 'published', 'hidden'] as const;
 
@@ -67,7 +139,9 @@ function loadSimDetail(simId: string, includeAnswers: boolean): Record<string, u
       skillTag: q.skill_tag,
       points: pts,
       sortOrder: Number(q.sort_order),
-      ...(includeAnswers ? { explanation: q.explanation } : {}),
+      ...(includeAnswers
+        ? { explanation: q.explanation, sourceExcerpt: String(q.source_excerpt ?? '') }
+        : {}),
       options: opts.map((o) => ({
         id: o.id,
         label: o.label,
@@ -98,7 +172,7 @@ function loadSimDetail(simId: string, includeAnswers: boolean): Record<string, u
     essayPrompt: row.essay_prompt,
     essayInstructions: row.essay_instructions,
     essayCriteria: row.essay_criteria,
-    essayMaxScore: Number(row.essay_max_score ?? 34),
+    essayMaxScore: Number(row.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore),
     errorCount: errs.length,
     questionCount: qs.length,
     compMaxScore,
@@ -109,76 +183,15 @@ function loadSimDetail(simId: string, includeAnswers: boolean): Record<string, u
   if (includeAnswers) {
     base.editingCorrectedText = row.editing_corrected_text;
     base.editingExtraNotes = row.editing_extra_notes;
-    base.editingErrors = errs.map((e) => ({
-      id: e.id,
-      incorrectFragment: e.incorrect_fragment,
-      correctFragment: e.correct_fragment,
-      errorType: e.error_type,
-      explanation: e.explanation,
-      sortOrder: Number(e.sort_order),
-    }));
+    base.editingErrors = mapSimErrors(errs);
   }
 
   return base;
 }
 
-function gradeStage2(
-  simId: string,
-  rawAnswers: Record<string, unknown>
-): {
-  score: number;
-  maxScore: number;
-  percentage: number;
-  results: Array<Record<string, unknown>>;
-} {
-  const qs = db
-    .prepare('SELECT * FROM sim_comp_questions WHERE simulation_id = ? ORDER BY sort_order ASC, rowid ASC')
-    .all(simId) as Array<Record<string, unknown>>;
-
-  let score = 0;
-  let maxScore = 0;
-
-  const results = qs.map((q) => {
-    const qid = String(q.id);
-    const pts = Number(q.points ?? 1) || 1;
-    maxScore += pts;
-
-    const opts = db
-      .prepare('SELECT * FROM sim_comp_options WHERE question_id = ? ORDER BY sort_order ASC, rowid ASC')
-      .all(qid) as Array<Record<string, unknown>>;
-
-    const correctIds = opts.filter((o) => Number(o.is_correct) === 1).map((o) => String(o.id));
-    const rawSel = rawAnswers[qid];
-    const selected = Array.isArray(rawSel) ? rawSel.map(String) : [];
-
-    const selSet = new Set(selected);
-    const corSet = new Set(correctIds);
-    const isCorrect =
-      corSet.size > 0 && selSet.size === corSet.size && [...corSet].every((cid) => selSet.has(cid));
-    const earnedPoints = isCorrect ? pts : 0;
-    score += earnedPoints;
-
-    return {
-      questionId: qid,
-      prompt: q.prompt,
-      skillTag: q.skill_tag,
-      points: pts,
-      earnedPoints,
-      isCorrect,
-      selectedOptionIds: selected,
-      correctOptionIds: correctIds,
-      explanation: q.explanation,
-      options: opts.map((o) => ({
-        id: o.id,
-        label: o.label,
-        isCorrect: Number(o.is_correct) === 1,
-        sortOrder: Number(o.sort_order),
-      })),
-    };
-  });
-
-  const percentage = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
-  return { score, maxScore, percentage, results };
+function gradeStage2(simId: string, rawAnswers: Record<string, unknown>) {
+  const qs = loadSimCompQuestions(simId);
+  return gradeComprehensionQuiz(qs, rawAnswers);
 }
 
 function buildAttemptResult(attemptRow: Record<string, unknown>): Record<string, unknown> | null {
@@ -191,16 +204,35 @@ function buildAttemptResult(attemptRow: Record<string, unknown>): Record<string,
   const errs = db
     .prepare('SELECT * FROM sim_editing_errors WHERE simulation_id = ? ORDER BY sort_order ASC, rowid ASC')
     .all(simId) as Array<Record<string, unknown>>;
+  const mappedErrors = mapSimErrors(errs);
 
-  let parsedAnswers: Record<string, unknown> = {};
-  try {
-    const p = JSON.parse(String(attemptRow.stage2_answers_json || '{}'));
-    if (p && typeof p === 'object') parsedAnswers = p as Record<string, unknown>;
-  } catch {
-    parsedAnswers = {};
-  }
+  const parsedAnswers = parseJsonSafe<Record<string, unknown>>(attemptRow.stage2_answers_json, {});
+  const gradedStage2 = gradeStage2(simId, parsedAnswers);
 
-  const graded = gradeStage2(simId, parsedAnswers);
+  const stage1StudentText = String(attemptRow.stage1_text ?? '');
+  const stage1Result = gradeEditingFullText({
+    originalText: String(sim.editing_original_text ?? ''),
+    correctedText: String(sim.editing_corrected_text ?? ''),
+    studentText: stage1StudentText,
+    errors: mappedErrors,
+    maxScore: UNIFIED_EXAM_FORMAT.editingMaxScore,
+  });
+
+  const essayMaxScore = Number(sim.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore);
+  const essayScore =
+    attemptRow.essay_score === null || attemptRow.essay_score === undefined
+      ? null
+      : Number(attemptRow.essay_score);
+  const essayCriteriaScores = parseJsonSafe<Record<string, number> | null>(
+    attemptRow.essay_criteria_json,
+    null
+  );
+
+  // NEVER count an ungraded essay as 0 in the combined score!
+  const isEssayGraded = attemptRow.status === 'graded' && essayScore !== null;
+  const combinedMaxScore = stage1Result.maxScore + gradedStage2.maxScore + essayMaxScore;
+  const combinedEarnedScore =
+    Math.round((stage1Result.score + gradedStage2.score + (isEssayGraded ? essayScore! : 0)) * 10) / 10;
 
   const userName =
     `${String(attemptRow.first_name ?? '')} ${String(attemptRow.last_name ?? '')}`.trim() ||
@@ -210,6 +242,7 @@ function buildAttemptResult(attemptRow: Record<string, unknown>): Record<string,
     id: attemptRow.id,
     simulationId: simId,
     simulationTitle: sim.title,
+    practiceMode: String(attemptRow.practice_mode || 'full_simulation'),
     status: attemptRow.status,
     savedToProfile: true,
     userName: userName || undefined,
@@ -217,36 +250,33 @@ function buildAttemptResult(attemptRow: Record<string, unknown>): Record<string,
     submittedAt: attemptRow.submitted_at,
     gradedAt: attemptRow.graded_at,
     totalTimeSec: Number(attemptRow.total_time_sec ?? 0),
-    stage1StudentText: String(attemptRow.stage1_text ?? ''),
+    stage1StudentText,
     stage1TimeSec: Number(attemptRow.stage1_time_sec ?? 0),
+    stage1Score: stage1Result.score,
+    stage1MaxScore: stage1Result.maxScore,
+    stage1Result,
     editingOriginalText: String(sim.editing_original_text ?? ''),
     editingCorrectedText: String(sim.editing_corrected_text ?? ''),
     editingExtraNotes: String(sim.editing_extra_notes ?? ''),
-    editingErrors: errs.map((e) => ({
-      id: e.id,
-      incorrectFragment: e.incorrect_fragment,
-      correctFragment: e.correct_fragment,
-      errorType: e.error_type,
-      explanation: e.explanation,
-      sortOrder: Number(e.sort_order),
-    })),
-    stage2Score: graded.score,
-    stage2MaxScore: graded.maxScore,
-    stage2Percentage: graded.percentage,
+    editingErrors: mappedErrors,
+    stage2Score: gradedStage2.score,
+    stage2MaxScore: gradedStage2.maxScore,
+    stage2Percentage: gradedStage2.percentage,
     stage2TimeSec: Number(attemptRow.stage2_time_sec ?? 0),
-    stage2Results: graded.results,
+    stage2Results: gradedStage2.results,
     essayTitle: String(sim.essay_title ?? ''),
     essayPrompt: String(sim.essay_prompt ?? ''),
     essayInstructions: String(sim.essay_instructions ?? ''),
     essayCriteria: String(sim.essay_criteria ?? ''),
-    essayMaxScore: Number(sim.essay_max_score ?? 34),
+    essayMaxScore,
     stage3EssayText: String(attemptRow.stage3_essay_text ?? ''),
     stage3TimeSec: Number(attemptRow.stage3_time_sec ?? 0),
-    essayScore:
-      attemptRow.essay_score === null || attemptRow.essay_score === undefined
-        ? null
-        : Number(attemptRow.essay_score),
+    essayScore,
+    essayCriteriaScores,
     essayAdminComment: String(attemptRow.essay_admin_comment ?? ''),
+    totalScore: combinedEarnedScore,
+    totalMaxScore: combinedMaxScore,
+    isFinalTotal: isEssayGraded,
   };
 }
 
@@ -254,8 +284,10 @@ function saveSimChildren(simId: string, body: Record<string, unknown>): void {
   if (Array.isArray(body.editingErrors)) {
     db.prepare('DELETE FROM sim_editing_errors WHERE simulation_id = ?').run(simId);
     const stmt = db.prepare(
-      `INSERT INTO sim_editing_errors (id, simulation_id, incorrect_fragment, correct_fragment, error_type, explanation, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO sim_editing_errors (
+         id, simulation_id, incorrect_fragment, correct_fragment, error_type,
+         category, points, alternatives_json, explanation, sort_order
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     body.editingErrors.forEach((raw: unknown, idx: number) => {
       if (!raw || typeof raw !== 'object') return;
@@ -264,15 +296,19 @@ function saveSimChildren(simId: string, body: Record<string, unknown>): void {
       const cor = String(e.correctFragment ?? '').trim();
       const exp = String(e.explanation ?? '').trim();
       if (!inc && !cor && !exp) return;
-      stmt.run(newId(), simId, inc, cor, String(e.errorType ?? '').trim(), exp, idx + 1);
+      const errType = String(e.errorType ?? '').trim();
+      const category = inferEditingCategory(errType, String(e.category ?? ''));
+      const pts = Math.max(0.5, Number(e.points ?? 1) || 1);
+      const alts = parseAlternatives(e.alternatives);
+      stmt.run(newId(), simId, inc, cor, errType, category, pts, JSON.stringify(alts), exp, idx + 1);
     });
   }
 
   if (Array.isArray(body.compQuestions)) {
     db.prepare('DELETE FROM sim_comp_questions WHERE simulation_id = ?').run(simId);
     const qStmt = db.prepare(
-      `INSERT INTO sim_comp_questions (id, simulation_id, prompt, skill_tag, explanation, points, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO sim_comp_questions (id, simulation_id, prompt, skill_tag, explanation, source_excerpt, points, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     );
     const oStmt = db.prepare(
       `INSERT INTO sim_comp_options (id, question_id, label, is_correct, sort_order)
@@ -291,6 +327,7 @@ function saveSimChildren(simId: string, body: Record<string, unknown>): void {
         prompt,
         String(q.skillTag ?? '').trim(),
         String(q.explanation ?? '').trim(),
+        String(q.sourceExcerpt ?? '').trim(),
         pts,
         idx + 1
       );
@@ -313,10 +350,144 @@ function clampMinutes(val: unknown, fallback = 0): number {
 }
 
 export function createSimulationsRouter(): express.Router {
+  runSafeUnifiedMigrations();
   const router = express.Router();
 
+  // Unified catalog of ALL focused practice tasks across curriculum + study_items (zero data loss)
+  router.get('/api/simulations/focused-tasks', requireAuth, (req: AuthedRequest, res: Response) => {
+    const userId = req.user?.id || null;
+
+    const bestMap = new Map<string, { best: number; count: number; pendingCount: number }>();
+    if (userId) {
+      const stats = db
+        .prepare(
+          `SELECT track, exercise_id,
+                  MAX(CASE WHEN status = 'graded' OR status IS NULL THEN COALESCE(graded_score, score) ELSE NULL END) as best,
+                  COUNT(*) as count,
+                  SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) as pending_count
+           FROM curriculum_attempts
+           WHERE user_id = ?
+           GROUP BY track, exercise_id`
+        )
+        .all(userId) as Array<{
+        track: string;
+        exercise_id: string;
+        best: number | null;
+        count: number;
+        pending_count: number;
+      }>;
+      for (const s of stats) {
+        bestMap.set(`${s.track}:${s.exercise_id}`, {
+          best: s.best ?? -1,
+          count: Number(s.count),
+          pendingCount: Number(s.pending_count ?? 0),
+        });
+      }
+    }
+
+    const editRows = db
+      .prepare('SELECT id, title, category_focus, difficulty, errors_json, max_score FROM curriculum_editing_exercises ORDER BY sort_order ASC')
+      .all() as Array<Record<string, unknown>>;
+    const compRows = db
+      .prepare('SELECT id, title, genre, author_name, description, questions_json, max_score FROM curriculum_comp_exercises ORDER BY sort_order ASC')
+      .all() as Array<Record<string, unknown>>;
+    const essayRows = db
+      .prepare('SELECT id, task_kind, title, description, max_score, option_b_json FROM curriculum_essay_tasks ORDER BY sort_order ASC')
+      .all() as Array<Record<string, unknown>>;
+
+    const studyEditRows = db
+      .prepare(
+        `SELECT si.id, si.title, si.short_description, si.category, si.cover_url,
+                (SELECT COUNT(*) FROM editing_errors ee WHERE ee.item_id = si.id) as err_count
+         FROM study_items si
+         WHERE si.item_type = 'editing' AND si.status = 'published'
+         ORDER BY si.sort_order ASC, si.updated_at DESC`
+      )
+      .all() as Array<Record<string, unknown>>;
+
+    const studyCompRows = db
+      .prepare(
+        `SELECT si.id, si.title, si.short_description, si.category, si.cover_url,
+                (SELECT COUNT(*) FROM comprehension_questions cq WHERE cq.item_id = si.id) as q_count
+         FROM study_items si
+         WHERE si.item_type = 'comprehension' AND si.status = 'published'
+         ORDER BY si.sort_order ASC, si.updated_at DESC`
+      )
+      .all() as Array<Record<string, unknown>>;
+
+    res.json({
+      format: UNIFIED_EXAM_FORMAT,
+      editing: editRows.map((r) => {
+        const id = String(r.id);
+        const errs = parseJsonSafe<unknown[]>(r.errors_json, []);
+        const st = bestMap.get(`editing:${id}`);
+        return {
+          id,
+          source: 'curriculum' as const,
+          title: String(r.title),
+          subtitle: String(r.category_focus || 'სრული ტექსტის რედაქტირება'),
+          difficulty: String(r.difficulty || 'საშუალო'),
+          elementCount: errs.length,
+          maxScore: Number(r.max_score || UNIFIED_EXAM_FORMAT.editingMaxScore),
+          bestScore: st && st.best >= 0 ? st.best : null,
+          attemptsCount: st?.count ?? 0,
+        };
+      }),
+      comprehension: compRows.map((r) => {
+        const id = String(r.id);
+        const qs = parseJsonSafe<unknown[]>(r.questions_json, []);
+        const st = bestMap.get(`comprehension:${id}`);
+        return {
+          id,
+          source: 'curriculum' as const,
+          title: String(r.title),
+          subtitle: `${String(r.genre || '')}${r.author_name ? ` · ${String(r.author_name)}` : ''}`.trim(),
+          description: String(r.description || ''),
+          elementCount: qs.length,
+          maxScore: Number(r.max_score || UNIFIED_EXAM_FORMAT.comprehensionMaxScore),
+          bestScore: st && st.best >= 0 ? st.best : null,
+          attemptsCount: st?.count ?? 0,
+        };
+      }),
+      essay: essayRows.map((r) => {
+        const id = String(r.id);
+        const st = bestMap.get(`essay:${id}`);
+        return {
+          id,
+          source: 'curriculum' as const,
+          taskKind: String(r.task_kind || 'full'),
+          title: String(r.title),
+          subtitle: String(r.description || ''),
+          hasChoice: Boolean(r.option_b_json),
+          maxScore: Number(r.max_score || UNIFIED_EXAM_FORMAT.essayMaxScore),
+          bestScore: st && st.best >= 0 ? st.best : null,
+          attemptsCount: st?.count ?? 0,
+          pendingCount: st?.pendingCount ?? 0,
+        };
+      }),
+      libraryEditing: studyEditRows.map((r) => ({
+        id: String(r.id),
+        source: 'study_item' as const,
+        title: String(r.title),
+        subtitle: String(r.category || r.short_description || 'ბიბლიოთეკის რედაქტირება'),
+        coverUrl: r.cover_url ? String(r.cover_url) : null,
+        elementCount: Number(r.err_count || 0),
+        maxScore: Math.max(Number(r.err_count || 0), 1),
+      })),
+      libraryComprehension: studyCompRows.map((r) => ({
+        id: String(r.id),
+        source: 'study_item' as const,
+        title: String(r.title),
+        subtitle: String(r.category || r.short_description || 'ბიბლიოთეკის გააზრება'),
+        coverUrl: r.cover_url ? String(r.cover_url) : null,
+        elementCount: Number(r.q_count || 0),
+        maxScore: Math.max(Number(r.q_count || 0), 1),
+      })),
+    });
+  });
+
   // Public list (admin can pass ?all=1)
-  router.get('/api/simulations', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/simulations', requireAuth, (req: AuthedRequest, res: Response) => {
     const includeAll = req.user?.role === 'admin' && req.query.all === '1';
     const rows = db
       .prepare(
@@ -345,7 +516,7 @@ export function createSimulationsRouter(): express.Router {
         errorCount: Number(r.error_count ?? 0),
         questionCount: Number(r.question_count ?? 0),
         compMaxScore: Number(r.comp_max_score ?? 0),
-        essayMaxScore: Number(r.essay_max_score ?? 34),
+        essayMaxScore: Number(r.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore),
         attemptCount: includeAll ? Number(r.attempt_count ?? 0) : undefined,
         createdAt: r.created_at,
         updatedAt: r.updated_at,
@@ -367,21 +538,38 @@ export function createSimulationsRouter(): express.Router {
       .all(req.user!.id) as Array<Record<string, unknown>>;
 
     res.json({
-      attempts: rows.map((r) => ({
-        id: r.id,
-        simulationId: r.simulation_id,
-        simulationTitle: r.simulation_title,
-        status: r.status,
-        currentStage: Number(r.current_stage),
-        stage2Score: Number(r.stage2_score ?? 0),
-        stage2MaxScore: Number(r.stage2_max_score ?? 0),
-        essayScore: r.essay_score === null || r.essay_score === undefined ? null : Number(r.essay_score),
-        essayMaxScore: Number(r.essay_max_score ?? 34),
-        totalTimeSec: Number(r.total_time_sec ?? 0),
-        submittedAt: r.submitted_at,
-        gradedAt: r.graded_at,
-        updatedAt: r.updated_at,
-      })),
+      attempts: rows.map((r) => {
+        const essayMax = Number(r.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore);
+        const s1Max = Number(r.stage1_max_score ?? UNIFIED_EXAM_FORMAT.editingMaxScore);
+        const s2Max = Number(r.stage2_max_score ?? UNIFIED_EXAM_FORMAT.comprehensionMaxScore);
+        const s1Score = r.stage1_score === null || r.stage1_score === undefined ? null : Number(r.stage1_score);
+        const s2Score = Number(r.stage2_score ?? 0);
+        const essayScore = r.essay_score === null || r.essay_score === undefined ? null : Number(r.essay_score);
+        const isFinal = r.status === 'graded' && essayScore !== null;
+        const totalScore = Math.round(((s1Score ?? 0) + s2Score + (isFinal ? essayScore! : 0)) * 10) / 10;
+        const totalMaxScore = s1Max + s2Max + essayMax;
+        return {
+          id: r.id,
+          simulationId: r.simulation_id,
+          simulationTitle: r.simulation_title,
+          practiceMode: String(r.practice_mode || 'full_simulation'),
+          status: r.status,
+          currentStage: Number(r.current_stage),
+          stage1Score: s1Score,
+          stage1MaxScore: s1Max,
+          stage2Score: s2Score,
+          stage2MaxScore: s2Max,
+          essayScore,
+          essayMaxScore: essayMax,
+          totalScore,
+          totalMaxScore,
+          isFinalTotal: isFinal,
+          totalTimeSec: Number(r.total_time_sec ?? 0),
+          submittedAt: r.submitted_at,
+          gradedAt: r.graded_at,
+          updatedAt: r.updated_at,
+        };
+      }),
     });
   });
 
@@ -415,7 +603,7 @@ export function createSimulationsRouter(): express.Router {
   });
 
   // Public detail (hides editing answers & comprehension keys for students)
-  router.get('/api/simulations/:id', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/simulations/:id', requireAuth, (req: AuthedRequest, res: Response) => {
     const id = String(req.params.id);
     const forAdmin = req.user?.role === 'admin' && req.query.admin === '1';
     const raw = db.prepare('SELECT status FROM exam_simulations WHERE id = ?').get(id) as
@@ -559,7 +747,7 @@ export function createSimulationsRouter(): express.Router {
   });
 
   // Final submission of all 3 stages (auto-grades Stage 2, reveals Stage 1 comparison, queues Stage 3 essay for admin)
-  router.post('/api/simulations/:id/submit', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.post('/api/simulations/:id/submit', requireAuth, (req: AuthedRequest, res: Response) => {
     const simId = String(req.params.id);
     const sim = db.prepare('SELECT * FROM exam_simulations WHERE id = ?').get(simId) as
       | Record<string, unknown>
@@ -583,7 +771,22 @@ export function createSimulationsRouter(): express.Router {
       Math.max(0, Math.floor(Number(req.body?.totalTimeSec ?? 0))) ||
       stage1TimeSec + stage2TimeSec + stage3TimeSec;
 
+    const rawErrs = db
+      .prepare('SELECT * FROM sim_editing_errors WHERE simulation_id = ? ORDER BY sort_order ASC, rowid ASC')
+      .all(simId) as Array<Record<string, unknown>>;
+    const mappedErrors = mapSimErrors(rawErrs);
+
+    const stage1Result = gradeEditingFullText({
+      originalText: String(sim.editing_original_text ?? ''),
+      correctedText: String(sim.editing_corrected_text ?? ''),
+      studentText: stage1StudentText,
+      errors: mappedErrors,
+      maxScore: UNIFIED_EXAM_FORMAT.editingMaxScore,
+    });
     const graded = gradeStage2(simId, rawAnswers);
+    const essayMaxScore = Number(sim.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore);
+    const partialTotalScore = Math.round((stage1Result.score + graded.score) * 10) / 10;
+    const totalMaxScore = stage1Result.maxScore + graded.maxScore + essayMaxScore;
     const ts = nowIso();
 
     if (req.user) {
@@ -597,17 +800,22 @@ export function createSimulationsRouter(): express.Router {
       if (existing && existing.status === 'in_progress') {
         db.prepare(
           `UPDATE sim_attempts
-           SET status = 'submitted', current_stage = 3,
+           SET status = 'submitted', current_stage = 3, practice_mode = 'full_simulation',
                stage1_text = ?, stage1_time_sec = ?, stage1_completed_at = COALESCE(stage1_completed_at, ?),
+               stage1_score = ?, stage1_max_score = ?, stage1_result_json = ?,
                stage2_answers_json = ?, stage2_time_sec = ?, stage2_completed_at = COALESCE(stage2_completed_at, ?),
                stage2_score = ?, stage2_max_score = ?,
                stage3_essay_text = ?, stage3_time_sec = ?, stage3_saved_at = ?,
+               total_score = ?, total_max_score = ?,
                total_time_sec = ?, submitted_at = ?, updated_at = ?
            WHERE id = ?`
         ).run(
           stage1StudentText,
           stage1TimeSec,
           ts,
+          stage1Result.score,
+          stage1Result.maxScore,
+          JSON.stringify(stage1Result),
           JSON.stringify(rawAnswers),
           stage2TimeSec,
           ts,
@@ -616,6 +824,8 @@ export function createSimulationsRouter(): express.Router {
           stage3EssayText,
           stage3TimeSec,
           ts,
+          partialTotalScore,
+          totalMaxScore,
           totalTimeSec,
           ts,
           ts,
@@ -626,12 +836,13 @@ export function createSimulationsRouter(): express.Router {
         attemptId = newId();
         db.prepare(
           `INSERT INTO sim_attempts (
-            id, simulation_id, user_id, status, current_stage,
-            stage1_text, stage1_completed_at, stage1_time_sec,
+            id, simulation_id, user_id, status, current_stage, practice_mode,
+            stage1_text, stage1_completed_at, stage1_time_sec, stage1_score, stage1_max_score, stage1_result_json,
             stage2_answers_json, stage2_completed_at, stage2_time_sec, stage2_score, stage2_max_score,
             stage3_essay_text, stage3_saved_at, stage3_time_sec,
+            total_score, total_max_score,
             total_time_sec, submitted_at, created_at, updated_at
-          ) VALUES (?, ?, ?, 'submitted', 3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, 'submitted', 3, 'full_simulation', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           attemptId,
           simId,
@@ -639,6 +850,9 @@ export function createSimulationsRouter(): express.Router {
           stage1StudentText,
           ts,
           stage1TimeSec,
+          stage1Result.score,
+          stage1Result.maxScore,
+          JSON.stringify(stage1Result),
           JSON.stringify(rawAnswers),
           ts,
           stage2TimeSec,
@@ -647,6 +861,8 @@ export function createSimulationsRouter(): express.Router {
           stage3EssayText,
           ts,
           stage3TimeSec,
+          partialTotalScore,
+          totalMaxScore,
           totalTimeSec,
           ts,
           ts,
@@ -656,7 +872,7 @@ export function createSimulationsRouter(): express.Router {
 
       recordDailyActivity(
         req.user.id,
-        `სრული გამოცდა: ${String(sim.title)} (გააზრება ${graded.percentage}%)`
+        `სრული გამოცდა: ${String(sim.title)} (რედ. ${stage1Result.score}/${stage1Result.maxScore}, გააზრება ${graded.score}/${graded.maxScore})`
       );
 
       const savedRow = db
@@ -673,16 +889,13 @@ export function createSimulationsRouter(): express.Router {
       return;
     }
 
-    // Guest submission (returns full feedback immediately without persisting essay for admin grading)
-    const errs = db
-      .prepare('SELECT * FROM sim_editing_errors WHERE simulation_id = ? ORDER BY sort_order ASC, rowid ASC')
-      .all(simId) as Array<Record<string, unknown>>;
-
+    // Guest submission (returns real unified Stage 1 & Stage 2 scores without inventing an essay score)
     res.json({
       result: {
         id: null,
         simulationId: simId,
         simulationTitle: sim.title,
+        practiceMode: 'full_simulation',
         status: 'submitted',
         savedToProfile: false,
         submittedAt: ts,
@@ -690,17 +903,13 @@ export function createSimulationsRouter(): express.Router {
         totalTimeSec,
         stage1StudentText,
         stage1TimeSec,
+        stage1Score: stage1Result.score,
+        stage1MaxScore: stage1Result.maxScore,
+        stage1Result,
         editingOriginalText: String(sim.editing_original_text ?? ''),
         editingCorrectedText: String(sim.editing_corrected_text ?? ''),
         editingExtraNotes: String(sim.editing_extra_notes ?? ''),
-        editingErrors: errs.map((e) => ({
-          id: e.id,
-          incorrectFragment: e.incorrect_fragment,
-          correctFragment: e.correct_fragment,
-          errorType: e.error_type,
-          explanation: e.explanation,
-          sortOrder: Number(e.sort_order),
-        })),
+        editingErrors: mappedErrors,
         stage2Score: graded.score,
         stage2MaxScore: graded.maxScore,
         stage2Percentage: graded.percentage,
@@ -710,11 +919,15 @@ export function createSimulationsRouter(): express.Router {
         essayPrompt: String(sim.essay_prompt ?? ''),
         essayInstructions: String(sim.essay_instructions ?? ''),
         essayCriteria: String(sim.essay_criteria ?? ''),
-        essayMaxScore: Number(sim.essay_max_score ?? 34),
+        essayMaxScore,
         stage3EssayText,
         stage3TimeSec,
         essayScore: null,
+        essayCriteriaScores: null,
         essayAdminComment: '',
+        totalScore: partialTotalScore,
+        totalMaxScore,
+        isFinalTotal: false,
       },
     });
   });
@@ -739,11 +952,14 @@ export function createSimulationsRouter(): express.Router {
       db.prepare('SELECT COALESCE(MAX(sort_order), 0) as m FROM exam_simulations').get() as { m: number }
     ).m;
 
-    const editMin = clampMinutes(body.editingTimeMinutes, 25);
-    const compMin = clampMinutes(body.comprehensionTimeMinutes, 45);
-    const essayMin = clampMinutes(body.essayTimeMinutes, 65);
+    const editMin = clampMinutes(body.editingTimeMinutes, 30);
+    const compMin = clampMinutes(body.comprehensionTimeMinutes, 60);
+    const essayMin = clampMinutes(body.essayTimeMinutes, 120);
     const totalMin = clampMinutes(body.totalTimeMinutes, editMin + compMin + essayMin);
-    const essayMaxScore = Math.max(1, Number(body.essayMaxScore ?? 34) || 34);
+    const essayMaxScore = Math.max(
+      1,
+      Number(body.essayMaxScore ?? UNIFIED_EXAM_FORMAT.essayMaxScore) || UNIFIED_EXAM_FORMAT.essayMaxScore
+    );
 
     const id = newId();
     const ts = nowIso();
@@ -817,7 +1033,10 @@ export function createSimulationsRouter(): express.Router {
     const compMin = clampMinutes(body.comprehensionTimeMinutes, 0);
     const essayMin = clampMinutes(body.essayTimeMinutes, 0);
     const totalMin = clampMinutes(body.totalTimeMinutes, editMin + compMin + essayMin);
-    const essayMaxScore = Math.max(1, Number(body.essayMaxScore ?? 34) || 34);
+    const essayMaxScore = Math.max(
+      1,
+      Number(body.essayMaxScore ?? UNIFIED_EXAM_FORMAT.essayMaxScore) || UNIFIED_EXAM_FORMAT.essayMaxScore
+    );
 
     db.exec('BEGIN');
     try {
@@ -959,26 +1178,40 @@ export function createSimulationsRouter(): express.Router {
       .all() as Array<Record<string, unknown>>;
 
     res.json({
-      attempts: rows.map((r) => ({
-        id: r.id,
-        simulationId: r.simulation_id,
-        simulationTitle: r.simulation_title,
-        userId: r.user_id,
-        userName:
-          `${String(r.first_name ?? '')} ${String(r.last_name ?? '')}`.trim() || String(r.email ?? ''),
-        userEmail: r.email,
-        status: r.status,
-        currentStage: Number(r.current_stage),
-        stage2Score: Number(r.stage2_score ?? 0),
-        stage2MaxScore: Number(r.stage2_max_score ?? 0),
-        essayScore:
-          r.essay_score === null || r.essay_score === undefined ? null : Number(r.essay_score),
-        essayMaxScore: Number(r.essay_max_score ?? 34),
-        totalTimeSec: Number(r.total_time_sec ?? 0),
-        submittedAt: r.submitted_at,
-        gradedAt: r.graded_at,
-        updatedAt: r.updated_at,
-      })),
+      attempts: rows.map((r) => {
+        const essayMax = Number(r.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore);
+        const s1Max = Number(r.stage1_max_score ?? UNIFIED_EXAM_FORMAT.editingMaxScore);
+        const s2Max = Number(r.stage2_max_score ?? UNIFIED_EXAM_FORMAT.comprehensionMaxScore);
+        const s1Score = r.stage1_score === null || r.stage1_score === undefined ? null : Number(r.stage1_score);
+        const s2Score = Number(r.stage2_score ?? 0);
+        const essayScore = r.essay_score === null || r.essay_score === undefined ? null : Number(r.essay_score);
+        const isFinal = r.status === 'graded' && essayScore !== null;
+        return {
+          id: r.id,
+          simulationId: r.simulation_id,
+          simulationTitle: r.simulation_title,
+          practiceMode: String(r.practice_mode || 'full_simulation'),
+          userId: r.user_id,
+          userName:
+            `${String(r.first_name ?? '')} ${String(r.last_name ?? '')}`.trim() || String(r.email ?? ''),
+          userEmail: r.email,
+          status: r.status,
+          currentStage: Number(r.current_stage),
+          stage1Score: s1Score,
+          stage1MaxScore: s1Max,
+          stage2Score: s2Score,
+          stage2MaxScore: s2Max,
+          essayScore,
+          essayMaxScore: essayMax,
+          totalScore: Math.round(((s1Score ?? 0) + s2Score + (isFinal ? essayScore! : 0)) * 10) / 10,
+          totalMaxScore: s1Max + s2Max + essayMax,
+          isFinalTotal: isFinal,
+          totalTimeSec: Number(r.total_time_sec ?? 0),
+          submittedAt: r.submitted_at,
+          gradedAt: r.graded_at,
+          updatedAt: r.updated_at,
+        };
+      }),
     });
   });
 
@@ -1014,34 +1247,58 @@ export function createSimulationsRouter(): express.Router {
       const attemptId = String(req.params.attemptId);
       const row = db
         .prepare(
-          `SELECT a.id, a.simulation_id, s.essay_max_score
+          `SELECT a.id, a.simulation_id, a.stage1_score, a.stage2_score,
+                  a.stage1_max_score, a.stage2_max_score, s.essay_max_score
            FROM sim_attempts a
            JOIN exam_simulations s ON s.id = a.simulation_id
            WHERE a.id = ?`
         )
-        .get(attemptId) as { id: string; simulation_id: string; essay_max_score: number } | undefined;
+        .get(attemptId) as
+        | {
+            id: string;
+            simulation_id: string;
+            stage1_score: number | null;
+            stage2_score: number | null;
+            stage1_max_score: number | null;
+            stage2_max_score: number | null;
+            essay_max_score: number;
+          }
+        | undefined;
 
       if (!row) {
         res.status(404).json({ error: 'ნაშრომი ვერ მოიძებნა.' });
         return;
       }
 
-      const maxScore = Number(row.essay_max_score ?? 34);
+      const maxScore = Number(row.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore);
       const rawScore = Number(req.body?.essayScore);
       if (!Number.isFinite(rawScore)) {
         res.status(400).json({ error: 'მიუთითეთ სწორი ქულა.' });
         return;
       }
       const clampedScore = Math.max(0, Math.min(maxScore, Math.round(rawScore * 10) / 10));
+      const criteriaJson =
+        req.body?.essayCriteriaScores && typeof req.body.essayCriteriaScores === 'object'
+          ? JSON.stringify(req.body.essayCriteriaScores)
+          : '';
       const comment = String(req.body?.essayAdminComment ?? '').trim().slice(0, 4000);
+      const totalScore =
+        Math.round(
+          (Number(row.stage1_score ?? 0) + Number(row.stage2_score ?? 0) + clampedScore) * 10
+        ) / 10;
+      const totalMaxScore =
+        Number(row.stage1_max_score ?? UNIFIED_EXAM_FORMAT.editingMaxScore) +
+        Number(row.stage2_max_score ?? UNIFIED_EXAM_FORMAT.comprehensionMaxScore) +
+        maxScore;
       const ts = nowIso();
 
       db.prepare(
         `UPDATE sim_attempts
-         SET status = 'graded', essay_score = ?, essay_admin_comment = ?,
+         SET status = 'graded', essay_score = ?, essay_criteria_json = ?, essay_admin_comment = ?,
+             total_score = ?, total_max_score = ?,
              graded_by_id = ?, graded_at = ?, updated_at = ?
          WHERE id = ?`
-      ).run(clampedScore, comment, req.user!.id, ts, ts, attemptId);
+      ).run(clampedScore, criteriaJson, comment, totalScore, totalMaxScore, req.user!.id, ts, ts, attemptId);
 
       const updated = db
         .prepare(

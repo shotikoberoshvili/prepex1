@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -11,12 +11,63 @@ import {
 } from 'lucide-react';
 import { apiRequest, formatDuration, formatGeorgianDate } from '../lib/api';
 import type { AuthUser, DashboardData, ExamAttemptResult } from '../types/prepex';
+import { TRACK_SHORT_LABELS } from '../types/curriculum';
+import type { CurriculumTrack } from '../types/curriculum';
 import { ActivityCalendar } from './ActivityCalendar';
 import { SectionSceneBanner } from './PrepexScenes';
+
+interface UnifiedProfileData {
+  fullSimulations: Array<{
+    id: string;
+    simulationId: string;
+    title: string;
+    status: string;
+    stage1Score: number | null;
+    stage1MaxScore: number;
+    stage2Score: number;
+    stage2MaxScore: number;
+    essayScore: number | null;
+    essayMaxScore: number;
+    totalScore: number;
+    totalMaxScore: number;
+    isFinalTotal: boolean;
+    totalTimeSec: number;
+    submittedAt: string;
+  }>;
+  focusedPractice: Array<{
+    id: string;
+    track: CurriculumTrack;
+    title: string;
+    status: string;
+    score: number | null;
+    maxScore: number;
+    percentage: number | null;
+    adminComment: string;
+    createdAt: string;
+  }>;
+  studyMaterials: Array<{
+    id: string;
+    track: CurriculumTrack;
+    title: string;
+    status: string;
+    score: number | null;
+    maxScore: number;
+    percentage: number | null;
+    createdAt: string;
+  }>;
+  trackSummaries: Record<
+    CurriculumTrack,
+    { count: number; avgPercentage: number; bestScore: number; maxPoints: number }
+  >;
+}
+
+export type ProfileSectionKey = 'top' | 'progress' | 'calendar' | 'streak';
 
 interface ProfileViewProps {
   user: AuthUser | null;
   dashboard: DashboardData | null;
+  initialSection?: ProfileSectionKey;
+  sectionRequestId?: number;
   onUserUpdated: (user: AuthUser) => void;
   onLogout: () => void;
   onOpenAuth: () => void;
@@ -26,6 +77,8 @@ interface ProfileViewProps {
 export function ProfileView({
   user,
   dashboard,
+  initialSection = 'top',
+  sectionRequestId = 0,
   onUserUpdated,
   onLogout,
   onOpenAuth,
@@ -41,6 +94,35 @@ export function ProfileView({
 
   const [attemptReview, setAttemptReview] = useState<ExamAttemptResult | null>(null);
   const [loadingReview, setLoadingReview] = useState(false);
+  const [unified, setUnified] = useState<UnifiedProfileData | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setUnified(null);
+      return;
+    }
+    apiRequest<UnifiedProfileData>('/api/profile/unified-results')
+      .then((data) => setUnified(data))
+      .catch(() => setUnified(null));
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user) return;
+    if (initialSection === 'top') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const targetId =
+      initialSection === 'calendar'
+        ? 'profile-calendar'
+        : initialSection === 'streak'
+          ? 'profile-streak'
+          : 'profile-progress';
+    const timer = window.setTimeout(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [user?.id, initialSection, sectionRequestId]);
 
   if (!user) {
     return (
@@ -123,8 +205,8 @@ export function ProfileView({
         </div>
       </SectionSceneBanner>
 
-      {/* Real Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
+      {/* Real Stats / Streak */}
+      <div id="profile-streak" className="scroll-mt-32 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
         <div className="rounded-2xl bg-white border border-[#E1E2D7] p-3.5 sm:p-5">
           <div className="text-[11px] sm:text-xs text-[#6E7A70] flex items-center justify-between gap-1 mb-1.5 sm:mb-2">
             <span>მიმდინარე სტრეკი</span>
@@ -237,7 +319,7 @@ export function ProfileView({
         </form>
 
         {/* Activity Calendar */}
-        <div className="lg:col-span-7">
+        <div id="profile-calendar" className="scroll-mt-32 lg:col-span-7">
           <ActivityCalendar
             days={dashboard?.calendarDays ?? []}
             currentStreak={dashboard?.currentStreak ?? 0}
@@ -246,12 +328,136 @@ export function ProfileView({
         </div>
       </div>
 
-      {/* Exam Attempts History */}
+      {/* Track Summaries & Progress (Unified 16 + 12 + 32) */}
+      <div id="profile-progress" className="scroll-mt-32 space-y-6">
+      {unified && (
+        <section className="grid gap-3 md:grid-cols-3">
+          {(['editing', 'comprehension', 'essay'] as CurriculumTrack[]).map((tr) => {
+            const st = unified.trackSummaries[tr];
+            return (
+              <div key={tr} className="rounded-2xl bg-white border border-[#E1E2D7] p-4 space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-[#6E7A70]">
+                  <span className="font-semibold text-[#214C38]">{TRACK_SHORT_LABELS[tr]}</span>
+                  <span>მაქს. {st.maxPoints} ქ.</span>
+                </div>
+                <div className="text-xl font-bold text-[#214C38] tabular-nums">
+                  {st.count > 0 ? `საუკეთესო: ${st.bestScore} / ${st.maxPoints}` : 'ჯერ არაა შეფასებული'}
+                </div>
+                <div className="text-xs text-[#6E7A70] tabular-nums">
+                  შეფასებული ცდები: {st.count} {st.count > 0 ? `· საშუალო: ${st.avgPercentage}%` : ''}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* 1. Full Exam Simulations */}
+      {unified && (
+        <section className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-3">
+          <h2 className="font-semibold text-base text-[#214C38]">
+            1. სრული გამოცდის სიმულაციები ({unified.fullSimulations.length})
+          </h2>
+          {unified.fullSimulations.length === 0 ? (
+            <p className="text-sm text-[#6E7A70]">სრული სამნაწილიანი სიმულაცია ჯერ არ ჩაგიბარებია.</p>
+          ) : (
+            <div className="divide-y divide-[#ECEEE6]">
+              {unified.fullSimulations.map((s) => (
+                <div key={s.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium text-sm text-[#214C38]">{s.title}</div>
+                    <div className="text-xs text-[#6E7A70] tabular-nums mt-0.5">
+                      {formatGeorgianDate(s.submittedAt)} · I: {s.stage1Score ?? '—'}/{s.stage1MaxScore} · II: {s.stage2Score}/{s.stage2MaxScore} · III: {s.essayScore !== null ? `${s.essayScore}/${s.essayMaxScore}` : 'მოლოდინში'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs tabular-nums">
+                    <span className="font-bold text-[#214C38]">
+                      {s.isFinalTotal
+                        ? `${s.totalScore}/${s.totalMaxScore} ქ.`
+                        : `${s.totalScore}/${s.stage1MaxScore + s.stage2MaxScore} (თემის გარეშე)`}
+                    </span>
+                    <span className={`rounded-full px-2.5 py-0.5 font-medium ${s.status === 'graded' ? 'bg-[#EAF5EF] text-[#1D4632]' : 'bg-[#FDF6E7] text-[#8A5A16]'}`}>
+                      {s.status === 'graded' ? 'შეფასებულია' : 'მოლოდინში'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 2. Focused Practice Results */}
+      {unified && (
+        <section className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-3">
+          <h2 className="font-semibold text-base text-[#214C38]">
+            2. კონკრეტული მიმართულების ვარჯიში ({unified.focusedPractice.length})
+          </h2>
+          {unified.focusedPractice.length === 0 ? (
+            <p className="text-sm text-[#6E7A70]">კონკრეტული მიმართულების სავარჯიშო ჯერ არ შეგისრულებია.</p>
+          ) : (
+            <div className="divide-y divide-[#ECEEE6]">
+              {unified.focusedPractice.map((item) => (
+                <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium text-sm text-[#214C38]">{item.title}</div>
+                    <div className="text-xs text-[#6E7A70] mt-0.5">
+                      {TRACK_SHORT_LABELS[item.track]} · {formatGeorgianDate(item.createdAt)}
+                      {item.adminComment ? ` · კომენტარი: ${item.adminComment}` : ''}
+                    </div>
+                  </div>
+                  <div className="text-xs font-semibold tabular-nums">
+                    {item.status === 'submitted' || item.score === null ? (
+                      <span className="rounded-full bg-[#FDF6E7] px-2.5 py-0.5 text-[#8A5A16]">
+                        შეფასების მოლოდინში
+                      </span>
+                    ) : (
+                      <span className="text-[#214C38]">
+                        {item.score} / {item.maxScore} ქ. ({item.percentage ?? 0}%)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 3. Study Materials Results */}
+      {unified && (
+        <section className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-3">
+          <h2 className="font-semibold text-base text-[#214C38]">
+            3. სასწავლო მასალებიდან შესრულებული ({unified.studyMaterials.length})
+          </h2>
+          {unified.studyMaterials.length === 0 ? (
+            <p className="text-sm text-[#6E7A70]">სასწავლო მასალებიდან შემოწმებული დავალებები ჯერ არ არის.</p>
+          ) : (
+            <div className="divide-y divide-[#ECEEE6]">
+              {unified.studyMaterials.map((item) => (
+                <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium text-sm text-[#214C38]">{item.title}</div>
+                    <div className="text-xs text-[#6E7A70] mt-0.5">
+                      {TRACK_SHORT_LABELS[item.track]} · {formatGeorgianDate(item.createdAt)}
+                    </div>
+                  </div>
+                  <div className="text-xs font-semibold text-[#214C38] tabular-nums">
+                    {item.score !== null ? `${item.score} / ${item.maxScore} ქ. (${item.percentage ?? 0}%)` : '—'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Legacy Exam Attempts History */}
       <section className="rounded-2xl bg-white border border-[#E1E2D7] p-6">
-        <h2 className="font-semibold text-base text-[#214C38] mb-4">გამოცდების შედეგების ისტორია</h2>
+        <h2 className="font-semibold text-base text-[#214C38] mb-4">მოკლე ტესტების ისტორია</h2>
         {!dashboard?.recentAttempts?.length ? (
           <p className="text-sm text-[#6E7A70]">
-            ჯერ არცერთი გამოცდის სიმულაცია არ შეგისრულებია.
+            ჯერ არცერთი მოკლე ტესტი არ შეგისრულებია.
           </p>
         ) : (
           <div className="divide-y divide-[#ECEEE6]">
@@ -282,6 +488,7 @@ export function ProfileView({
           </div>
         )}
       </section>
+      </div>
 
       {/* Review Drawer/Modal */}
       {attemptReview && (

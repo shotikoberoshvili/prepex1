@@ -2,8 +2,13 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { db, newId, nowIso, recordDailyActivity } from './db.ts';
-import { optionalAuth, requireAuth } from './auth.ts';
+import { requireAdmin, requireAuth } from './auth.ts';
 import type { AuthedRequest } from './auth.ts';
+import {
+  UNIFIED_EXAM_FORMAT,
+  gradeEditingFullText,
+} from './gradingEngine.ts';
+import type { EditableErrorDef } from './gradingEngine.ts';
 import {
   SEED_COMP_EXERCISES,
   SEED_CURRICULUM_LESSONS,
@@ -132,6 +137,31 @@ function initCurriculumSchema(): void {
     CREATE INDEX IF NOT EXISTS idx_curr_progress_user_track
       ON curriculum_lesson_progress (user_id, track);
   `);
+
+  // Safe additive columns for admin-graded essays & unified result bucketing
+  const cols = db.prepare('PRAGMA table_info(curriculum_attempts)').all() as Array<{ name: string }>;
+  const has = (c: string) => cols.some((x) => x.name === c);
+  if (!has('status')) {
+    db.exec("ALTER TABLE curriculum_attempts ADD COLUMN status TEXT NOT NULL DEFAULT 'graded'");
+  }
+  if (!has('admin_comment')) {
+    db.exec("ALTER TABLE curriculum_attempts ADD COLUMN admin_comment TEXT NOT NULL DEFAULT ''");
+  }
+  if (!has('graded_by_id')) {
+    db.exec("ALTER TABLE curriculum_attempts ADD COLUMN graded_by_id TEXT NOT NULL DEFAULT ''");
+  }
+  if (!has('graded_at')) {
+    db.exec('ALTER TABLE curriculum_attempts ADD COLUMN graded_at TEXT');
+  }
+  if (!has('graded_score')) {
+    db.exec('ALTER TABLE curriculum_attempts ADD COLUMN graded_score REAL');
+  }
+  if (!has('source_type')) {
+    db.exec("ALTER TABLE curriculum_attempts ADD COLUMN source_type TEXT NOT NULL DEFAULT 'focused_practice'");
+  }
+  if (!has('criteria_scores_json')) {
+    db.exec("ALTER TABLE curriculum_attempts ADD COLUMN criteria_scores_json TEXT NOT NULL DEFAULT ''");
+  }
 }
 
 function seedCurriculumIfEmpty(): void {
@@ -982,17 +1012,19 @@ function computeTrackStats(track: CurriculumTrack, userId: string | null): Track
 
   const attempts = db
     .prepare(
-      `SELECT exercise_id, score, max_score, percentage, weak_topics_json, created_at
+      `SELECT exercise_id, score, graded_score, max_score, percentage, weak_topics_json, status, created_at
        FROM curriculum_attempts
-       WHERE user_id = ? AND track = ?
+       WHERE user_id = ? AND track = ? AND (status IS NULL OR status = 'graded')
        ORDER BY created_at ASC`
     )
     .all(userId, track) as Array<{
     exercise_id: string;
     score: number;
+    graded_score: number | null;
     max_score: number;
     percentage: number;
     weak_topics_json: string;
+    status: string | null;
     created_at: string;
   }>;
 
@@ -1005,7 +1037,8 @@ function computeTrackStats(track: CurriculumTrack, userId: string | null): Track
     attemptsCount > 0 ? Math.round(((averagePercentage / 100) * maxExamPoints) * 10) / 10 : 0;
 
   const bestScore = attempts.reduce((max, a) => {
-    const scaled = a.max_score > 0 ? (a.score / a.max_score) * maxExamPoints : 0;
+    const val = a.graded_score !== null && a.graded_score !== undefined ? Number(a.graded_score) : Number(a.score);
+    const scaled = a.max_score > 0 ? (val / a.max_score) * maxExamPoints : 0;
     return Math.max(max, Math.round(scaled * 10) / 10);
   }, 0);
 
@@ -1083,7 +1116,7 @@ export function createCurriculumRouter(): express.Router {
   const router = express.Router();
 
   // Overview for 2027 60-pt Learning Center
-  router.get('/api/curriculum/overview', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/curriculum/overview', requireAuth, (req: AuthedRequest, res: Response) => {
     const userId = req.user?.id || null;
     const tracks: Record<CurriculumTrack, TrackProgressStats> = {
       comprehension: computeTrackStats('comprehension', userId),
@@ -1134,7 +1167,7 @@ export function createCurriculumRouter(): express.Router {
   });
 
   // Track theory lessons
-  router.get('/api/curriculum/:track/lessons', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/curriculum/:track/lessons', requireAuth, (req: AuthedRequest, res: Response) => {
     const track = String(req.params.track || '');
     if (!isValidTrack(track)) {
       res.status(400).json({ error: 'არასწორი მიმართულება.' });
@@ -1178,7 +1211,7 @@ export function createCurriculumRouter(): express.Router {
   });
 
   // Complete a lesson / check mini-exercise
-  router.post('/api/curriculum/lessons/:id/complete', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.post('/api/curriculum/lessons/:id/complete', requireAuth, (req: AuthedRequest, res: Response) => {
     const parsed = completeLessonSchema.safeParse(req.body || {});
     if (!parsed.success) {
       res.status(400).json({ error: 'არასწორი მოთხოვნის მონაცემები.' });
@@ -1263,7 +1296,7 @@ export function createCurriculumRouter(): express.Router {
   });
 
   // ── COMPREHENSION (12 PTS) ─────────────────────────────────────────────
-  router.get('/api/curriculum/comprehension/exercises', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/curriculum/comprehension/exercises', requireAuth, (req: AuthedRequest, res: Response) => {
     const rows = db
       .prepare('SELECT id, title, genre, author_name, description, questions_json, max_score, sort_order FROM curriculum_comp_exercises ORDER BY sort_order ASC')
       .all() as Array<Record<string, unknown>>;
@@ -1302,7 +1335,7 @@ export function createCurriculumRouter(): express.Router {
     });
   });
 
-  router.get('/api/curriculum/comprehension/exercises/:id', (req: Request, res: Response) => {
+  router.get('/api/curriculum/comprehension/exercises/:id', requireAuth, (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const row = db
       .prepare('SELECT * FROM curriculum_comp_exercises WHERE id = ?')
@@ -1332,7 +1365,7 @@ export function createCurriculumRouter(): express.Router {
     });
   });
 
-  router.post('/api/curriculum/comprehension/exercises/:id/submit', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.post('/api/curriculum/comprehension/exercises/:id/submit', requireAuth, (req: AuthedRequest, res: Response) => {
     const parsed = submitCompSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'გთხოვთ უპასუხოთ კითხვებს სწორი ფორმატით.' });
@@ -1427,7 +1460,7 @@ export function createCurriculumRouter(): express.Router {
   });
 
   // ── EDITING (16 PTS: 8 + 2 + 6) ────────────────────────────────────────
-  router.get('/api/curriculum/editing/exercises', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/curriculum/editing/exercises', requireAuth, (req: AuthedRequest, res: Response) => {
     const rows = db
       .prepare('SELECT id, title, category_focus, difficulty, errors_json, max_score, sort_order FROM curriculum_editing_exercises ORDER BY sort_order ASC')
       .all() as Array<Record<string, unknown>>;
@@ -1465,7 +1498,7 @@ export function createCurriculumRouter(): express.Router {
     });
   });
 
-  router.get('/api/curriculum/editing/exercises/:id', (req: Request, res: Response) => {
+  router.get('/api/curriculum/editing/exercises/:id', requireAuth, (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const row = db
       .prepare('SELECT * FROM curriculum_editing_exercises WHERE id = ?')
@@ -1489,7 +1522,7 @@ export function createCurriculumRouter(): express.Router {
     });
   });
 
-  router.post('/api/curriculum/editing/exercises/:id/submit', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.post('/api/curriculum/editing/exercises/:id/submit', requireAuth, (req: AuthedRequest, res: Response) => {
     const parsed = submitEditingSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'გთხოვთ შეიყვანოთ შესწორებული ტექსტი.' });
@@ -1504,20 +1537,65 @@ export function createCurriculumRouter(): express.Router {
       return;
     }
 
-    const ex: SeedEditingExercise = {
-      id: String(row.id),
-      title: String(row.title),
-      categoryFocus: String(row.category_focus),
-      difficulty: String(row.difficulty),
-      instruction: String(row.instruction),
+    const seedErrors = safeJsonParse<SeedEditingError[]>(row.errors_json, []);
+    const unifiedErrors: EditableErrorDef[] = seedErrors.map((e) => {
+      const alternatives: string[] = [];
+      if (e.id === 'ee1-10') alternatives.push('ძირითადი საგანძური');
+      if (e.id === 'ee2-3') alternatives.push('ამბობს, რომ', 'აღნიშნავს რომ', 'ამბობს რომ');
+      if (e.id === 'ee2-9') alternatives.push('თავიდან ანგრევს');
+      if (e.id === 'ee2-10') alternatives.push('შეიძლება დააზიანოს', 'შეიძლება შელახოს');
+      return {
+        id: e.id,
+        incorrectFragment: e.incorrectFragment,
+        correctFragment: e.correctFragment,
+        errorType: e.subtype,
+        category: e.category,
+        points: e.points,
+        alternatives,
+        explanation: e.explanation,
+      };
+    });
+
+    const subtypeById = new Map(seedErrors.map((e) => [e.id, e.subtype]));
+    const unified = gradeEditingFullText({
       originalText: String(row.original_text),
       correctedText: String(row.corrected_text),
-      errors: safeJsonParse<SeedEditingError[]>(row.errors_json, []),
-      maxScore: Number(row.max_score),
-      sortOrder: Number(row.sort_order),
-    };
+      studentText: parsed.data.editedText,
+      errors: unifiedErrors,
+      maxScore: Number(row.max_score) || UNIFIED_EXAM_FORMAT.editingMaxScore,
+    });
 
-    const result = evaluateEditingSubmission(ex, parsed.data.editedText);
+    const mapItem = (it: (typeof unified.fixedErrors)[number]) => ({
+      id: it.id,
+      category: it.category,
+      subtype: subtypeById.get(it.id) || it.errorType,
+      incorrectFragment: it.incorrectFragment,
+      correctFragment: it.correctFragment,
+      points: it.points,
+      explanation: it.explanation,
+      status: it.status,
+    });
+
+    const result = {
+      score: unified.score,
+      maxScore: unified.maxScore,
+      percentage: unified.percentage,
+      rawEarned: unified.rawEarned,
+      totalPenalty: unified.totalPenalty,
+      integrityOk: unified.integrityOk,
+      integrityNote: unified.integrityNote,
+      categoryScores: unified.categoryScores,
+      fixedErrors: unified.fixedErrors.map(mapItem),
+      missedErrors: unified.missedErrors.map(mapItem),
+      wrongFixes: unified.wrongFixes.map(mapItem),
+      unnecessaryEdits: unified.unnecessaryEdits.map((u) => u.reason),
+      unnecessaryEditItems: unified.unnecessaryEdits,
+      studentText: unified.studentText,
+      correctedText: unified.correctedText,
+      weakTopics: unified.weakTopics,
+      schemeNote:
+        'სწორი შესწორება: +ქულა · არასწორი ან ზედმეტი ცვლილება: −1 ქულა (გაორმაგების გარეშე) · გამოტოვებული შეცდომა: 0 ქულა · კატეგორიის მინიმუმი: 0.',
+    };
 
     let attemptId: string | null = null;
     let savedToProfile = false;
@@ -1526,35 +1604,42 @@ export function createCurriculumRouter(): express.Router {
       db.prepare(
         `INSERT INTO curriculum_attempts (
           id, user_id, track, exercise_id, exercise_title, selected_option, score, max_score,
-          percentage, weak_topics_json, payload_json, result_json, created_at
-        ) VALUES (?, ?, 'editing', ?, ?, '', ?, ?, ?, ?, ?, ?, ?)`
+          percentage, weak_topics_json, payload_json, result_json, status, graded_score, source_type, created_at
+        ) VALUES (?, ?, 'editing', ?, ?, '', ?, ?, ?, ?, ?, ?, 'graded', ?, 'focused_practice', ?)`
       ).run(
         attemptId,
         req.user.id,
         id,
-        ex.title,
+        String(row.title),
         result.score,
         result.maxScore,
         result.percentage,
         JSON.stringify(result.weakTopics),
         JSON.stringify({ editedText: parsed.data.editedText }),
-        JSON.stringify({ score: result.score, maxScore: result.maxScore, categoryScores: result.categoryScores }),
+        JSON.stringify({
+          score: result.score,
+          maxScore: result.maxScore,
+          rawEarned: result.rawEarned,
+          totalPenalty: result.totalPenalty,
+          categoryScores: result.categoryScores,
+        }),
+        result.score,
         nowIso()
       );
-      recordDailyActivity(req.user.id, 'ტექსტის რედაქტირება');
+      recordDailyActivity(req.user.id, `ტექსტის რედაქტირება (${result.score}/${result.maxScore})`);
       savedToProfile = true;
     }
 
     res.json({
       attemptId,
       savedToProfile,
-      exerciseTitle: ex.title,
+      exerciseTitle: String(row.title),
       ...result,
     });
   });
 
   // ── ESSAY (32 PTS FULL + SKILL DRILLS) ─────────────────────────────────
-  router.get('/api/curriculum/essay/tasks', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.get('/api/curriculum/essay/tasks', requireAuth, (req: AuthedRequest, res: Response) => {
     const rows = db
       .prepare('SELECT id, task_kind, title, description, max_score, option_b_json, sort_order FROM curriculum_essay_tasks ORDER BY sort_order ASC')
       .all() as Array<Record<string, unknown>>;
@@ -1591,7 +1676,7 @@ export function createCurriculumRouter(): express.Router {
     });
   });
 
-  router.get('/api/curriculum/essay/tasks/:id', (req: Request, res: Response) => {
+  router.get('/api/curriculum/essay/tasks/:id', requireAuth, (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const row = db
       .prepare('SELECT * FROM curriculum_essay_tasks WHERE id = ?')
@@ -1636,7 +1721,7 @@ export function createCurriculumRouter(): express.Router {
     });
   });
 
-  router.post('/api/curriculum/essay/tasks/:id/submit', optionalAuth, (req: AuthedRequest, res: Response) => {
+  router.post('/api/curriculum/essay/tasks/:id/submit', requireAuth, (req: AuthedRequest, res: Response) => {
     const parsed = submitEssaySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'გთხოვთ შეიყვანოთ ნაშრომის ტექსტი.' });
@@ -1672,10 +1757,16 @@ export function createCurriculumRouter(): express.Router {
       optionB: optB,
     };
 
-    const result = evaluateEssaySubmission(task, chosenOption, parsed.data.essayText);
-    const weakTopics = result.criteria
-      .filter((c) => c.maxScore > 0 && c.score / c.maxScore < 0.65)
-      .map((c) => c.label);
+    // IMPORTANT: Never invent an automatic numeric score for essays!
+    // Submit essay to the admin review queue with status='submitted' and score=null.
+    const essayText = parsed.data.essayText.trim();
+    const words = tokenizeWords(essayText);
+    const wordCount = words.length;
+    const paragraphs = essayText
+      .split(/\n\s*\n/)
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+    const maxScore = Number(row.max_score) || UNIFIED_EXAM_FORMAT.essayMaxScore;
 
     let attemptId: string | null = null;
     let savedToProfile = false;
@@ -1684,30 +1775,262 @@ export function createCurriculumRouter(): express.Router {
       db.prepare(
         `INSERT INTO curriculum_attempts (
           id, user_id, track, exercise_id, exercise_title, selected_option, score, max_score,
-          percentage, weak_topics_json, payload_json, result_json, created_at
-        ) VALUES (?, ?, 'essay', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          percentage, weak_topics_json, payload_json, result_json, status, graded_score, source_type, created_at
+        ) VALUES (?, ?, 'essay', ?, ?, ?, 0, ?, 0, '[]', ?, ?, 'submitted', NULL, 'focused_practice', ?)`
       ).run(
         attemptId,
         req.user.id,
         id,
-        task.title,
+        String(row.title),
         chosenOption.key,
-        result.score,
-        result.maxScore,
-        result.percentage,
-        JSON.stringify(weakTopics),
-        JSON.stringify({ selectedOption: chosenOption.key, wordCount: result.wordCount }),
-        JSON.stringify({ score: result.score, maxScore: result.maxScore, criteria: result.criteria }),
+        maxScore,
+        JSON.stringify({
+          selectedOption: chosenOption.key,
+          selectedTextTitle: chosenOption.title,
+          wordCount,
+          paragraphCount: paragraphs.length,
+          essayText,
+        }),
+        JSON.stringify({
+          status: 'submitted',
+          awaitingAdminReview: true,
+        }),
         nowIso()
       );
-      recordDailyActivity(req.user.id, 'წერითი დავალება (თემა)');
+      recordDailyActivity(req.user.id, `თემის ჩაბარება: ${String(row.title)}`);
       savedToProfile = true;
     }
 
     res.json({
       attemptId,
       savedToProfile,
-      ...result,
+      status: 'submitted',
+      awaitingAdminReview: true,
+      taskTitle: String(row.title),
+      taskKind: String(row.task_kind),
+      selectedOption: chosenOption.key,
+      selectedTextTitle: chosenOption.title,
+      score: null,
+      maxScore,
+      percentage: null,
+      wordCount,
+      paragraphCount: paragraphs.length,
+      essayText,
+      criteria: [],
+      message:
+        req.user
+          ? 'თემა ჩაბარებულია და გადაგზავნილია ადმინისტრატორთან შესაფასებლად — ავტომატური გამოგონილი ქულა არ იწერება.'
+          : 'თემა მზადაა. ადმინისტრატორთან შესაფასებლად გადასაგზავნად და პროფილში შესანახად გაიარე ავტორიზაცია — ავტომატური გამოგონილი ქულა არ იწერება.',
+      rubricNote:
+        'თემას აფასებს ადმინისტრატორი შეფასების კრიტერიუმებით (მაქს. 32 ქულა სრული თემისთვის). შეფასებამდე ქულა რჩება მოლოდინში.',
+    });
+  });
+
+  // ── ADMIN: REVIEW & GRADE FOCUSED ESSAY SUBMISSIONS ──────────────────────
+  router.get('/api/admin/essay-submissions', requireAdmin, (_req: AuthedRequest, res: Response) => {
+    const rows = db
+      .prepare(
+        `SELECT a.*, u.email, p.first_name, p.last_name
+         FROM curriculum_attempts a
+         JOIN users u ON u.id = a.user_id
+         LEFT JOIN user_profiles p ON p.user_id = a.user_id
+         WHERE a.track = 'essay'
+         ORDER BY CASE WHEN a.status = 'submitted' THEN 0 ELSE 1 END, a.created_at DESC
+         LIMIT 200`
+      )
+      .all() as Array<Record<string, unknown>>;
+
+    res.json({
+      submissions: rows.map((r) => {
+        const payload = safeJsonParse<Record<string, unknown>>(r.payload_json, {});
+        const criteriaScores = safeJsonParse<Record<string, number> | null>(r.criteria_scores_json, null);
+        const isGraded = r.status === 'graded' && r.graded_score !== null && r.graded_score !== undefined;
+        return {
+          id: String(r.id),
+          userId: String(r.user_id),
+          userName:
+            `${String(r.first_name ?? '')} ${String(r.last_name ?? '')}`.trim() || String(r.email ?? ''),
+          userEmail: String(r.email ?? ''),
+          exerciseId: String(r.exercise_id),
+          exerciseTitle: String(r.exercise_title),
+          selectedOption: String(r.selected_option || ''),
+          selectedTextTitle: String(payload.selectedTextTitle || ''),
+          essayText: String(payload.essayText || ''),
+          wordCount: Number(payload.wordCount || 0),
+          paragraphCount: Number(payload.paragraphCount || 0),
+          status: String(r.status || 'submitted'),
+          score: isGraded ? Number(r.graded_score) : null,
+          maxScore: Number(r.max_score || UNIFIED_EXAM_FORMAT.essayMaxScore),
+          criteriaScores,
+          adminComment: String(r.admin_comment || ''),
+          createdAt: String(r.created_at),
+          gradedAt: r.graded_at ? String(r.graded_at) : null,
+        };
+      }),
+    });
+  });
+
+  router.put('/api/admin/essay-submissions/:id/grade', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id || '');
+    const row = db
+      .prepare("SELECT id, max_score FROM curriculum_attempts WHERE id = ? AND track = 'essay'")
+      .get(id) as { id: string; max_score: number } | undefined;
+
+    if (!row) {
+      res.status(404).json({ error: 'თემის ნაშრომი ვერ მოიძებნა.' });
+      return;
+    }
+
+    const maxScore = Number(row.max_score || UNIFIED_EXAM_FORMAT.essayMaxScore);
+    const rawScore = Number(req.body?.score);
+    if (!Number.isFinite(rawScore)) {
+      res.status(400).json({ error: 'მიუთითეთ სწორი ქულა.' });
+      return;
+    }
+    const clampedScore = Math.max(0, Math.min(maxScore, Math.round(rawScore * 10) / 10));
+    const percentage = maxScore > 0 ? Math.round((clampedScore / maxScore) * 100) : 0;
+    const comment = String(req.body?.adminComment ?? '').trim().slice(0, 4000);
+    const criteriaJson =
+      req.body?.criteriaScores && typeof req.body.criteriaScores === 'object'
+        ? JSON.stringify(req.body.criteriaScores)
+        : '';
+    const ts = nowIso();
+
+    db.prepare(
+      `UPDATE curriculum_attempts
+       SET status = 'graded', score = ?, graded_score = ?, percentage = ?,
+           criteria_scores_json = ?, admin_comment = ?, graded_by_id = ?, graded_at = ?
+       WHERE id = ?`
+    ).run(clampedScore, clampedScore, percentage, criteriaJson, comment, req.user!.id, ts, id);
+
+    res.json({
+      ok: true,
+      id,
+      status: 'graded',
+      score: clampedScore,
+      maxScore,
+      percentage,
+      adminComment: comment,
+      gradedAt: ts,
+    });
+  });
+
+  // ── UNIFIED PROFILE RESULTS (3 CLEAN SEPARATED BUCKETS) ──────────────────
+  router.get('/api/profile/unified-results', requireAuth, (req: AuthedRequest, res: Response) => {
+    const userId = req.user!.id;
+
+    // 1. Full exam simulations
+    const simRows = db
+      .prepare(
+        `SELECT a.*, s.title as simulation_title, s.essay_max_score
+         FROM sim_attempts a
+         JOIN exam_simulations s ON s.id = a.simulation_id
+         WHERE a.user_id = ? AND a.status != 'in_progress'
+         ORDER BY COALESCE(a.submitted_at, a.updated_at) DESC
+         LIMIT 50`
+      )
+      .all(userId) as Array<Record<string, unknown>>;
+
+    const fullSimulations = simRows.map((r) => {
+      const s1Max = Number(r.stage1_max_score ?? UNIFIED_EXAM_FORMAT.editingMaxScore);
+      const s2Max = Number(r.stage2_max_score ?? UNIFIED_EXAM_FORMAT.comprehensionMaxScore);
+      const eMax = Number(r.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore);
+      const s1Score = r.stage1_score === null || r.stage1_score === undefined ? null : Number(r.stage1_score);
+      const s2Score = Number(r.stage2_score ?? 0);
+      const eScore = r.essay_score === null || r.essay_score === undefined ? null : Number(r.essay_score);
+      const isFinal = r.status === 'graded' && eScore !== null;
+      return {
+        id: String(r.id),
+        simulationId: String(r.simulation_id),
+        title: String(r.simulation_title),
+        status: String(r.status),
+        stage1Score: s1Score,
+        stage1MaxScore: s1Max,
+        stage2Score: s2Score,
+        stage2MaxScore: s2Max,
+        essayScore: eScore,
+        essayMaxScore: eMax,
+        totalScore: Math.round(((s1Score ?? 0) + s2Score + (isFinal ? eScore! : 0)) * 10) / 10,
+        totalMaxScore: s1Max + s2Max + eMax,
+        isFinalTotal: isFinal,
+        totalTimeSec: Number(r.total_time_sec ?? 0),
+        submittedAt: String(r.submitted_at || r.updated_at || ''),
+      };
+    });
+
+    // 2 & 3. Focused practice vs Study materials
+    const currRows = db
+      .prepare(
+        `SELECT id, track, exercise_id, exercise_title, selected_option, score, graded_score,
+                max_score, percentage, weak_topics_json, status, admin_comment, source_type, created_at, graded_at
+         FROM curriculum_attempts
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT 100`
+      )
+      .all(userId) as Array<Record<string, unknown>>;
+
+    const mapCurr = (r: Record<string, unknown>) => {
+      const status = String(r.status || 'graded');
+      const isPending = status === 'submitted';
+      const scoreVal = isPending
+        ? null
+        : r.graded_score !== null && r.graded_score !== undefined
+          ? Number(r.graded_score)
+          : Number(r.score);
+      return {
+        id: String(r.id),
+        track: String(r.track) as CurriculumTrack,
+        exerciseId: String(r.exercise_id),
+        title: String(r.exercise_title),
+        selectedOption: String(r.selected_option || ''),
+        status,
+        score: scoreVal,
+        maxScore: Number(r.max_score),
+        percentage: isPending ? null : Number(r.percentage),
+        adminComment: String(r.admin_comment || ''),
+        weakTopics: safeJsonParse<string[]>(r.weak_topics_json, []),
+        createdAt: String(r.created_at),
+        gradedAt: r.graded_at ? String(r.graded_at) : null,
+      };
+    };
+
+    const focusedPractice = currRows
+      .filter((r) => String(r.source_type || 'focused_practice') !== 'study_material')
+      .map(mapCurr);
+    const studyMaterials = currRows
+      .filter((r) => String(r.source_type || '') === 'study_material')
+      .map(mapCurr);
+
+    const calcTrackSummary = (track: CurriculumTrack) => {
+      const items = [...focusedPractice, ...studyMaterials].filter(
+        (x) => x.track === track && x.score !== null && x.maxScore > 0
+      );
+      if (items.length === 0) {
+        return { count: 0, avgPercentage: 0, bestScore: 0, maxPoints: TRACK_MAX_POINTS[track] };
+      }
+      const avgPct = Math.round(
+        items.reduce((s, x) => s + ((x.score! / x.maxScore) * 100), 0) / items.length
+      );
+      const best = items.reduce((m, x) => Math.max(m, x.score!), 0);
+      return {
+        count: items.length,
+        avgPercentage: avgPct,
+        bestScore: Math.round(best * 10) / 10,
+        maxPoints: TRACK_MAX_POINTS[track],
+      };
+    };
+
+    res.json({
+      format: UNIFIED_EXAM_FORMAT,
+      fullSimulations,
+      focusedPractice,
+      studyMaterials,
+      trackSummaries: {
+        editing: calcTrackSummary('editing'),
+        comprehension: calcTrackSummary('comprehension'),
+        essay: calcTrackSummary('essay'),
+      },
     });
   });
 

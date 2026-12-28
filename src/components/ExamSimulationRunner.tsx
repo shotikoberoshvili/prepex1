@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpenCheck,
@@ -425,17 +426,42 @@ export function ExamSimulationRunner({
             </div>
           </div>
 
+          {/* Combined 60-Point Status Strip */}
+          {typeof result.totalScore === 'number' && typeof result.totalMaxScore === 'number' && (
+            <div className="rounded-2xl border border-[#C3DEC5] bg-[#EAF5EF] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#2E5D40]">
+                  {result.isFinalTotal ? 'საბოლოო საერთო ქულა' : 'მიმდინარე ავტომატური ქულა (თემის გარეშე)'}
+                </div>
+                <div className="text-xs text-[#3C5646] mt-0.5">
+                  {result.isFinalTotal
+                    ? 'სამივე ნაწილი შეფასებულია.'
+                    : 'თემა 0 ქულად არ ითვლება — საბოლოო ქულა განახლდება ადმინისტრატორის შეფასების შემდეგ.'}
+                </div>
+              </div>
+              <div className="font-editorial text-3xl font-bold text-[#1D4632] tabular-nums">
+                {result.totalScore} / {result.isFinalTotal ? result.totalMaxScore : (result.stage1MaxScore ?? 16) + result.stage2MaxScore} ქ.
+              </div>
+            </div>
+          )}
+
           {/* 3-Part Summary Strip */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="rounded-2xl bg-[#FCF7EB] border border-[#E6D1A8] p-5 space-y-1">
               <div className="text-xs font-semibold text-[#8A5A16] flex items-center gap-1.5">
                 <FileEdit size={14} /> I ნაწილი — რედაქტირება
               </div>
-              <div className="font-editorial text-xl font-bold text-[#214C38]">
-                {result.editingErrors.length} შეცდომის განხილვა
+              <div className="font-editorial text-2xl font-bold text-[#214C38] tabular-nums">
+                {result.stage1Result
+                  ? `${result.stage1Result.score} / ${result.stage1Result.maxScore} ქულა`
+                  : typeof result.stage1Score === 'number'
+                    ? `${result.stage1Score} / ${result.stage1MaxScore ?? 16} ქულა`
+                    : `${result.editingErrors.length} შეცდომის განხილვა`}
               </div>
               <div className="text-xs text-[#6E7A70]">
-                შეადარე შენი ტექსტი გასწორებულ ნიმუშს და განმარტებებს.
+                {result.stage1Result
+                  ? `მიღებული +${result.stage1Result.rawEarned} · დაკლებული −${result.stage1Result.totalPenalty}`
+                  : 'შეადარე შენი ტექსტი გასწორებულ ნიმუშს.'}
               </div>
             </div>
 
@@ -461,7 +487,7 @@ export function ExamSimulationRunner({
               <div className="text-xs text-[#6E7A70]">
                 {result.status === 'graded'
                   ? 'ადმინისტრატორმა შეაფასა და დატოვა კომენტარი.'
-                  : 'შეფასდება ადმინისტრატორის მიერ.'}
+                  : 'შეფასდება ადმინისტრატორის მიერ (არ ითვლება 0-ად).'}
               </div>
             </div>
           </div>
@@ -491,6 +517,116 @@ export function ExamSimulationRunner({
 
         {resultTab === 'editing' && (
           <div className="space-y-5">
+            {result.stage1Result && (
+              <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-editorial text-xl font-bold text-[#214C38]">
+                      რედაქტირების შეფასება (8 + 2 + 6 სქემა)
+                    </h2>
+                    <p className="text-xs text-[#5B685E] mt-0.5">
+                      სწორი გასწორება: +ქულა · არასწორი/ზედმეტი ცვლილება: −1 · გამოტოვებული შეცდომა: 0 (დამატებითი მინუსის გარეშე)
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#EAF5EF] border border-[#C6E4D3] px-4 py-2 text-center tabular-nums">
+                    <div className="text-2xl font-bold text-[#1D4632]">
+                      {result.stage1Result.score} / {result.stage1Result.maxScore}
+                    </div>
+                    <div className="text-[11px] font-semibold text-[#2E5D40]">
+                      +{result.stage1Result.rawEarned} · −{result.stage1Result.totalPenalty}
+                    </div>
+                  </div>
+                </div>
+
+                {!result.stage1Result.integrityOk && (
+                  <div className="flex items-start gap-2 rounded-xl border border-[#E6CE9A] bg-[#FBF4E1] px-4 py-2.5 text-xs text-[#6A5212]">
+                    <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                    <span>{result.stage1Result.integrityNote}</span>
+                  </div>
+                )}
+
+                <div className="grid gap-3 md:grid-cols-3">
+                  {result.stage1Result.categoryScores.map((cat) => {
+                    const pct = cat.maxScore > 0 ? Math.round((cat.score / cat.maxScore) * 100) : 0;
+                    return (
+                      <div key={cat.key} className="rounded-xl border border-[#E2DDD0] bg-[#FAF8F1] p-3.5 space-y-1.5">
+                        <div className="text-xs font-semibold text-[#4D5D52]">{cat.label}</div>
+                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                          <span className="text-lg font-bold text-[#1D3528]">
+                            {cat.score} / {cat.maxScore} ქ.
+                          </span>
+                          <span className="text-[11px] text-[#5B685E]">
+                            {cat.fixedCount}/{cat.totalCount}
+                            {cat.penaltyPoints > 0 ? ` · −${cat.penaltyPoints}` : ''}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-[#E5E1D6] overflow-hidden">
+                          <div className="h-full rounded-full bg-[#347653]" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  {result.stage1Result.fixedErrors.length > 0 && (
+                    <div className="rounded-xl border border-[#C3DBC9] bg-[#F2F8F3] p-3.5 space-y-1.5">
+                      <div className="text-xs font-bold text-[#214C38]">
+                        სწორად გასწორებული ({result.stage1Result.fixedErrors.length})
+                      </div>
+                      {result.stage1Result.fixedErrors.map((e) => (
+                        <div key={e.id} className="text-xs text-[#1E3F2E] flex flex-wrap items-center gap-1.5">
+                          <span className="line-through text-[#6A766E]">{e.incorrectFragment}</span>
+                          <span>→</span>
+                          <span className="font-semibold">{e.correctFragment}</span>
+                          <span className="ml-auto font-bold">+{e.points}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {result.stage1Result.missedErrors.length > 0 && (
+                    <div className="rounded-xl border border-[#E8C5C2] bg-[#FCF5F4] p-3.5 space-y-1.5">
+                      <div className="text-xs font-bold text-[#7A2A24]">
+                        გამოტოვებული ({result.stage1Result.missedErrors.length} · 0 ქ.)
+                      </div>
+                      {result.stage1Result.missedErrors.map((e) => (
+                        <div key={e.id} className="text-xs text-[#5E2622] flex flex-wrap items-center gap-1.5">
+                          <span className="line-through">{e.incorrectFragment}</span>
+                          <span>→</span>
+                          <span className="font-semibold text-[#214C38]">{e.correctFragment}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {result.stage1Result.wrongFixes.length > 0 && (
+                    <div className="rounded-xl border border-[#E6CE9A] bg-[#FBF6E8] p-3.5 space-y-1.5">
+                      <div className="text-xs font-bold text-[#6A5212]">
+                        არასწორი ჩასწორება ({result.stage1Result.wrongFixes.length} · −1 ქ.)
+                      </div>
+                      {result.stage1Result.wrongFixes.map((e) => (
+                        <div key={e.id} className="text-xs text-[#5D4915] flex flex-wrap items-center gap-1.5">
+                          <span className="line-through">{e.incorrectFragment}</span>
+                          <span>→</span>
+                          <span className="font-semibold text-[#214C38]">{e.correctFragment}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {result.stage1Result.unnecessaryEdits.length > 0 && (
+                    <div className="rounded-xl border border-[#E5DFCF] bg-[#FAF7EE] p-3.5 space-y-1.5">
+                      <div className="text-xs font-bold text-[#4D4738]">
+                        ზედმეტი ცვლილებები ({result.stage1Result.unnecessaryEdits.length} · −1 ქ.)
+                      </div>
+                      {result.stage1Result.unnecessaryEdits.map((u, ui) => (
+                        <div key={ui} className="text-xs text-[#575243]">
+                          „{u.fragment}“ — {u.reason}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-2.5">
                 <h2 className="font-semibold text-sm text-[#4A574D]">შენი რედაქტირებული ტექსტი</h2>
@@ -626,6 +762,13 @@ export function ExamSimulationRunner({
                     {ans.explanation}
                   </div>
                 )}
+
+                {ans.sourceExcerpt && (
+                  <div className="rounded-xl border-l-4 border-[#347653] bg-[#F2F6F0] px-4 py-2.5 text-sm italic text-[#23392B]">
+                    <span className="not-italic font-semibold text-[#214C38]">ტექსტის მონაკვეთი: </span>
+                    „{ans.sourceExcerpt}“
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -643,6 +786,18 @@ export function ExamSimulationRunner({
                     {result.essayScore} / {result.essayMaxScore} ქულა
                   </div>
                 </div>
+                {result.essayCriteriaScores && Object.keys(result.essayCriteriaScores).length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {Object.entries(result.essayCriteriaScores).map(([key, val]) => (
+                      <span
+                        key={key}
+                        className="rounded-full bg-white border border-[#B9DEC8] px-3 py-1 text-xs font-semibold text-[#1C4A36] tabular-nums"
+                      >
+                        {key}: {val} ქ.
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {result.essayAdminComment && (
                   <p className="text-sm text-[#18382A] whitespace-pre-wrap leading-relaxed">
                     {result.essayAdminComment}

@@ -42,6 +42,9 @@ interface DraftError {
   incorrectFragment: string;
   correctFragment: string;
   errorType: string;
+  category: 'grammar' | 'style' | 'punctuation';
+  points: number;
+  alternativesText: string;
   explanation: string;
 }
 
@@ -56,8 +59,26 @@ interface DraftQuestion {
   prompt: string;
   skillTag: string;
   explanation: string;
+  sourceExcerpt: string;
   points: number;
   options: DraftOption[];
+}
+
+interface FocusedEssaySubmission {
+  id: string;
+  userName: string;
+  userEmail: string;
+  exerciseTitle: string;
+  selectedOption: string;
+  selectedTextTitle: string;
+  essayText: string;
+  wordCount: number;
+  paragraphCount: number;
+  status: string;
+  score: number | null;
+  maxScore: number;
+  adminComment: string;
+  createdAt: string;
 }
 
 interface SimFormState {
@@ -99,10 +120,10 @@ function createEmptySim(): SimFormState {
     instructions:
       'სიმულაცია მოიცავს სამ თანმიმდევრულ ეტაპს: ტექსტის რედაქტირება, ტექსტის გააზრება და თემის წერა.',
     status: 'draft',
-    totalTimeMinutes: 135,
-    editingTimeMinutes: 25,
-    comprehensionTimeMinutes: 45,
-    essayTimeMinutes: 65,
+    totalTimeMinutes: 210,
+    editingTimeMinutes: 30,
+    comprehensionTimeMinutes: 60,
+    essayTimeMinutes: 120,
     editingInstruction:
       'ყურადღებით წაიკითხე ტექსტი და გაასწორე მასში დაშვებული ყველა შეცდომა.',
     editingOriginalText: '',
@@ -118,7 +139,7 @@ function createEmptySim(): SimFormState {
     essayPrompt: '',
     essayInstructions: '',
     essayCriteria: '',
-    essayMaxScore: 34,
+    essayMaxScore: 32,
   };
 }
 
@@ -142,6 +163,9 @@ function detailToForm(d: SimulationDetail): SimFormState {
       incorrectFragment: e.incorrectFragment || '',
       correctFragment: e.correctFragment || '',
       errorType: e.errorType || SIM_ERROR_TYPES[0],
+      category: e.category || 'grammar',
+      points: Number(e.points ?? 1) || 1,
+      alternativesText: Array.isArray(e.alternatives) ? e.alternatives.join(' | ') : '',
       explanation: e.explanation || '',
     })),
     compTextTitle: d.compTextTitle || '',
@@ -153,6 +177,7 @@ function detailToForm(d: SimulationDetail): SimFormState {
       prompt: q.prompt || '',
       skillTag: q.skillTag || '',
       explanation: q.explanation || '',
+      sourceExcerpt: q.sourceExcerpt || '',
       points: Number(q.points ?? 1) || 1,
       options: (q.options || []).map((o) => ({
         key: o.id || uid(),
@@ -164,7 +189,7 @@ function detailToForm(d: SimulationDetail): SimFormState {
     essayPrompt: d.essayPrompt || '',
     essayInstructions: d.essayInstructions || '',
     essayCriteria: d.essayCriteria || '',
-    essayMaxScore: Number(d.essayMaxScore ?? 34) || 34,
+    essayMaxScore: Number(d.essayMaxScore ?? 32) || 32,
   };
 }
 
@@ -203,7 +228,7 @@ export function AdminSimulationStudio({
   initialMode = 'manage',
   onDataChanged,
 }: AdminSimulationStudioProps) {
-  const [mode, setMode] = useState<'manage' | 'attempts'>(initialMode);
+  const [mode, setMode] = useState<'manage' | 'attempts' | 'focusedEssays'>(initialMode);
   const [simulations, setSimulations] = useState<SimulationSummary[]>([]);
   const [statusFilter, setStatusFilter] = useState<'all' | SimulationStatus>('all');
   const [loadingList, setLoadingList] = useState(true);
@@ -226,7 +251,15 @@ export function AdminSimulationStudio({
   const [activeAttempt, setActiveAttempt] = useState<SimAttemptResult | null>(null);
   const [gradeScore, setGradeScore] = useState('');
   const [gradeComment, setGradeComment] = useState('');
+  const [gradeCriteria, setGradeCriteria] = useState<Record<string, string>>({});
   const [grading, setGrading] = useState(false);
+
+  // Focused practice essay submissions
+  const [focusedEssays, setFocusedEssays] = useState<FocusedEssaySubmission[]>([]);
+  const [activeFocusedEssay, setActiveFocusedEssay] = useState<FocusedEssaySubmission | null>(null);
+  const [focusedScore, setFocusedScore] = useState('');
+  const [focusedComment, setFocusedComment] = useState('');
+  const [gradingFocused, setGradingFocused] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -423,6 +456,12 @@ export function AdminSimulationStudio({
         incorrectFragment: e.incorrectFragment,
         correctFragment: e.correctFragment,
         errorType: e.errorType,
+        category: e.category,
+        points: e.points,
+        alternatives: e.alternativesText
+          .split('|')
+          .map((s) => s.trim())
+          .filter(Boolean),
         explanation: e.explanation,
       })),
       compTextTitle: form.compTextTitle,
@@ -432,6 +471,7 @@ export function AdminSimulationStudio({
         prompt: q.prompt,
         skillTag: q.skillTag,
         explanation: q.explanation,
+        sourceExcerpt: q.sourceExcerpt,
         points: q.points,
         options: q.options.map((o) => ({ label: o.label, isCorrect: o.isCorrect })),
       })),
@@ -509,8 +549,54 @@ export function AdminSimulationStudio({
       setActiveAttempt(res.result);
       setGradeScore(res.result.essayScore !== null ? String(res.result.essayScore) : '');
       setGradeComment(res.result.essayAdminComment || '');
+      const cs: Record<string, string> = {};
+      if (res.result.essayCriteriaScores) {
+        for (const [k, v] of Object.entries(res.result.essayCriteriaScores)) {
+          cs[k] = String(v);
+        }
+      }
+      setGradeCriteria(cs);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ნაშრომის გახსნა ვერ მოხერხდა.');
+    }
+  }
+
+  async function loadFocusedEssays() {
+    try {
+      const res = await apiRequest<{ submissions: FocusedEssaySubmission[] }>(
+        '/api/admin/essay-submissions'
+      );
+      setFocusedEssays(res.submissions);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'თემების ჩატვირთვა ვერ მოხერხდა.');
+    }
+  }
+
+  async function handleGradeFocusedEssay(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeFocusedEssay) return;
+    const scoreNum = Number(focusedScore);
+    if (focusedScore.trim() === '' || !Number.isFinite(scoreNum)) {
+      setError('მიუთითე ქულა.');
+      return;
+    }
+    setGradingFocused(true);
+    setError(null);
+    try {
+      await apiRequest(`/api/admin/essay-submissions/${encodeURIComponent(activeFocusedEssay.id)}/grade`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          score: scoreNum,
+          adminComment: focusedComment,
+        }),
+      });
+      await loadFocusedEssays();
+      setActiveFocusedEssay(null);
+      flash('თემის შეფასება შენახულია.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'შეფასების შენახვა ვერ მოხერხდა.');
+    } finally {
+      setGradingFocused(false);
     }
   }
 
@@ -525,6 +611,12 @@ export function AdminSimulationStudio({
     setGrading(true);
     setError(null);
     try {
+      const criteriaPayload: Record<string, number> = {};
+      for (const [k, v] of Object.entries(gradeCriteria)) {
+        if (v.trim() !== '' && Number.isFinite(Number(v))) {
+          criteriaPayload[k] = Number(v);
+        }
+      }
       const res = await apiRequest<{ result: SimAttemptResult }>(
         `/api/admin/simulation-attempts/${activeAttempt.id}/grade`,
         {
@@ -532,6 +624,7 @@ export function AdminSimulationStudio({
           body: JSON.stringify({
             essayScore: scoreNum,
             essayAdminComment: gradeComment,
+            essayCriteriaScores: Object.keys(criteriaPayload).length > 0 ? criteriaPayload : undefined,
           }),
         }
       );
@@ -598,12 +691,143 @@ export function AdminSimulationStudio({
             </span>
           )}
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMode('focusedEssays');
+            setActiveFocusedEssay(null);
+            void loadFocusedEssays();
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-medium border transition-colors inline-flex items-center gap-1.5 ${
+            mode === 'focusedEssays'
+              ? 'bg-[#214C38] border-[#214C38] text-white'
+              : 'bg-white border-[#E1E2D7] text-[#4A574D] hover:text-[#214C38]'
+          }`}
+        >
+          თემების შეფასება ({focusedEssays.length})
+        </button>
       </div>
 
-      {/* ================================================================= */}
-      {/* MODE A: STUDENT ATTEMPTS & ESSAY GRADING                          */}
-      {/* ================================================================= */}
-      {mode === 'attempts' ? (
+      {/* FOCUSED PRACTICE ESSAY SUBMISSIONS */}
+      {mode === 'focusedEssays' ? (
+        activeFocusedEssay ? (
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={() => setActiveFocusedEssay(null)}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#347653] hover:text-[#214C38]"
+            >
+              <ArrowLeft size={16} /> ყველა თემა
+            </button>
+            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-6 space-y-4">
+              <div>
+                <h2 className="font-editorial text-2xl font-bold text-[#214C38]">
+                  {activeFocusedEssay.userName} — {activeFocusedEssay.exerciseTitle}
+                </h2>
+                <p className="text-xs text-[#6E7A70] mt-1">
+                  {activeFocusedEssay.userEmail} · ტექსტი {activeFocusedEssay.selectedOption}: {activeFocusedEssay.selectedTextTitle} · {activeFocusedEssay.wordCount} სიტყვა
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#FAF9F5] border border-[#E1E2D7] p-5 text-[15px] leading-[1.85] text-[#214C38] whitespace-pre-wrap">
+                {activeFocusedEssay.essayText || '—'}
+              </div>
+              <form onSubmit={handleGradeFocusedEssay} className="rounded-xl bg-[#F4F9F8] border border-[#BDD9D4] p-5 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#4A574D] mb-1">
+                      ქულა (0 – {activeFocusedEssay.maxScore})
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={activeFocusedEssay.maxScore}
+                      required
+                      value={focusedScore}
+                      onChange={(e) => setFocusedScore(e.target.value)}
+                      className="w-full px-3 py-2 text-sm rounded-xl border border-[#BDD9D4] bg-white tabular-nums"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-medium text-[#4A574D] mb-1">
+                      კომენტარი მოსწავლისთვის
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={focusedComment}
+                      onChange={(e) => setFocusedComment(e.target.value)}
+                      className="w-full p-3 text-sm rounded-xl border border-[#BDD9D4] bg-white"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={gradingFocused}
+                    className="px-6 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2"
+                  >
+                    <Save size={15} /> {gradingFocused ? 'ინახება...' : 'შეფასების შენახვა'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-white border border-[#E1E2D7] overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-[#F7F5EC] border-b border-[#E1E2D7] text-xs text-[#4A574D]">
+                  <th className="py-3 px-4 font-semibold">მოსწავლე</th>
+                  <th className="py-3 px-4 font-semibold">დავალება</th>
+                  <th className="py-3 px-4 font-semibold">ქულა</th>
+                  <th className="py-3 px-4 font-semibold">სტატუსი</th>
+                  <th className="py-3 px-4 font-semibold text-right">მოქმედება</th>
+                </tr>
+              </thead>
+              <tbody>
+                {focusedEssays.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 px-4 text-center text-sm text-[#778278]">
+                      პრაქტიკული თემები ჯერ არ ჩაბარებულა.
+                    </td>
+                  </tr>
+                ) : (
+                  focusedEssays.map((s) => (
+                    <tr key={s.id} className="border-b last:border-b-0 border-[#ECEEE6]">
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-[#214C38]">{s.userName}</div>
+                        <div className="text-xs text-[#778278]">{s.userEmail}</div>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#2F3B31]">{s.exerciseTitle}</td>
+                      <td className="py-3 px-4 text-xs tabular-nums">
+                        {s.score !== null ? `${s.score} / ${s.maxScore}` : `— / ${s.maxScore}`}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium ${s.status === 'graded' ? 'bg-[#EAF5EF] text-[#20543E]' : 'bg-[#FDF6E7] text-[#8A5A16]'}`}>
+                          {s.status === 'graded' ? 'შეფასებულია' : 'შესაფასებელია'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveFocusedEssay(s);
+                            setFocusedScore(s.score !== null ? String(s.score) : '');
+                            setFocusedComment(s.adminComment || '');
+                          }}
+                          className="text-xs font-semibold text-[#347653] hover:underline"
+                        >
+                          {s.status === 'graded' ? 'ნახვა / შეცვლა' : 'შეფასება'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : mode === 'attempts' ? (
         activeAttempt ? (
           <div className="space-y-5">
             <button
@@ -729,6 +953,29 @@ export function AdminSimulationStudio({
                       className="w-full p-3 text-sm rounded-xl border border-[#BDD9D4] bg-white outline-none focus:border-[#1F564F]"
                     />
                   </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { key: 'ანალიზი', label: 'ანალიზი' },
+                    { key: 'არგუმენტაცია', label: 'არგუმენტაცია' },
+                    { key: 'სტრუქტურა', label: 'სტრუქტურა' },
+                    { key: 'ენობრივი ხარისხი', label: 'ენობრივი ხარისხი' },
+                  ].map((crit) => (
+                    <div key={crit.key}>
+                      <label className="block text-[11px] text-[#4A574D] mb-0.5">{crit.label}</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0}
+                        value={gradeCriteria[crit.key] || ''}
+                        onChange={(e) =>
+                          setGradeCriteria((prev) => ({ ...prev, [crit.key]: e.target.value }))
+                        }
+                        placeholder="—"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#BDD9D4] bg-white tabular-nums"
+                      />
+                    </div>
+                  ))}
                 </div>
                 <div className="flex justify-end">
                   <button
@@ -1162,6 +1409,9 @@ export function AdminSimulationStudio({
                                   incorrectFragment: '',
                                   correctFragment: '',
                                   errorType: SIM_ERROR_TYPES[0],
+                                  category: 'grammar',
+                                  points: 1,
+                                  alternativesText: '',
                                   explanation: '',
                                 },
                               ],
@@ -1281,6 +1531,60 @@ export function AdminSimulationStudio({
                                 </option>
                               ))}
                             </select>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                            <select
+                              value={errItem.category}
+                              onChange={(e) =>
+                                updateForm((p) => ({
+                                  ...p,
+                                  editingErrors: p.editingErrors.map((x, i) =>
+                                    i === idx
+                                      ? {
+                                          ...x,
+                                          category: e.target.value as 'grammar' | 'style' | 'punctuation',
+                                        }
+                                      : x
+                                  ),
+                                }))
+                              }
+                              className="px-2.5 py-1.5 text-xs rounded-lg border border-[#E1E2D7] bg-white"
+                            >
+                              <option value="grammar">გრამატიკა/მორფ./ორთოგ.</option>
+                              <option value="style">სტილისტიკა</option>
+                              <option value="punctuation">პუნქტუაცია</option>
+                            </select>
+                            <input
+                              type="number"
+                              min={0.5}
+                              max={5}
+                              step={0.5}
+                              value={errItem.points}
+                              onChange={(e) =>
+                                updateForm((p) => ({
+                                  ...p,
+                                  editingErrors: p.editingErrors.map((x, i) =>
+                                    i === idx ? { ...x, points: Number(e.target.value) || 1 } : x
+                                  ),
+                                }))
+                              }
+                              title="ქულა"
+                              className="px-2.5 py-1.5 text-xs rounded-lg border border-[#E1E2D7] bg-white tabular-nums"
+                            />
+                            <input
+                              type="text"
+                              value={errItem.alternativesText}
+                              onChange={(e) =>
+                                updateForm((p) => ({
+                                  ...p,
+                                  editingErrors: p.editingErrors.map((x, i) =>
+                                    i === idx ? { ...x, alternativesText: e.target.value } : x
+                                  ),
+                                }))
+                              }
+                              placeholder="ალტერნატივები (| გამყოფით)"
+                              className="sm:col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-[#E1E2D7] bg-white"
+                            />
                           </div>
                           <textarea
                             rows={2}
@@ -1404,6 +1708,7 @@ export function AdminSimulationStudio({
                                   prompt: '',
                                   skillTag: SIM_SKILL_TAGS[0],
                                   explanation: '',
+                                  sourceExcerpt: '',
                                   points: 1,
                                   options: [
                                     { key: uid(), label: '', isCorrect: true },
@@ -1646,6 +1951,20 @@ export function AdminSimulationStudio({
                             }
                             placeholder="სწორი პასუხის განმარტება..."
                             className="w-full p-2 text-xs rounded-lg border border-[#E1E2D7] bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={q.sourceExcerpt}
+                            onChange={(e) =>
+                              updateForm((p) => ({
+                                ...p,
+                                compQuestions: p.compQuestions.map((x, i) =>
+                                  i === qIdx ? { ...x, sourceExcerpt: e.target.value } : x
+                                ),
+                              }))
+                            }
+                            placeholder="ტექსტის დასაყრდენი მონაკვეთი (ციტატა)..."
+                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#E1E2D7] bg-white"
                           />
                         </div>
                       ))}
