@@ -16,7 +16,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { getGeorgianOptionLetter } from '../types/studyItems';
 import { SectionSceneBanner } from './PrepexScenes';
+import { LearningCenterView } from './LearningCenterView';
 import type {
   AppRoute,
   AuthUser,
@@ -65,6 +67,7 @@ export function PracticeView({
   onOpenAuth,
 }: PracticeViewProps) {
   const [modules, setModules] = useState<PracticeModule[]>([]);
+  const [showLegacy, setShowLegacy] = useState<boolean>(Boolean(initialModuleId));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -329,7 +332,7 @@ export function PracticeView({
                           }`}
                         >
                           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current/25 text-xs font-semibold tabular-nums mt-0.5">
-                            {String.fromCharCode(65 + oi)}
+                            {getGeorgianOptionLetter(oi)}
                           </span>
                           <span className="flex-1 leading-relaxed">{opt.label}</span>
                           {currentResult && isCorrectOpt && (
@@ -420,9 +423,31 @@ export function PracticeView({
     );
   }
 
-  // Modules Grid View
+  // Primary 2027 60-Point Learning Center (Comprehension 12 / Essay 32 / Editing 16)
+  if (!showLegacy) {
+    return (
+      <LearningCenterView
+        user={user}
+        onActivityRecorded={onActivityRecorded}
+        onOpenAuth={onOpenAuth}
+        onOpenLegacyPractice={() => setShowLegacy(true)}
+      />
+    );
+  }
+
+  // Modules Grid View (Legacy interactive short drills)
   return (
     <div className="space-y-8 animate-prepex-in">
+      <div className="flex items-center">
+        <button
+          type="button"
+          onClick={() => setShowLegacy(false)}
+          className="inline-flex items-center gap-2 rounded-full border border-[#D7D2C3] bg-[#FFFDF7] px-4 py-2 text-sm font-medium text-[#214C38] hover:bg-[#EAF2E8]"
+        >
+          <ArrowLeft size={15} />
+          2027 სასწავლო ცენტრზე დაბრუნება
+        </button>
+      </div>
       <SectionSceneBanner
         kicker="ინტერაქტიული მომზადება"
         title="პრაქტიკა და სასწავლო მოდულები"

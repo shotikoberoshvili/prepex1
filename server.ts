@@ -37,6 +37,7 @@ import type { AuthedRequest } from './server/auth.ts';
 import { generatePipoReply } from './server/pipo.ts';
 import { createStudyItemsRouter } from './server/studyItems.ts';
 import { createSimulationsRouter } from './server/simulations.ts';
+import { createCurriculumRouter } from './server/curriculum.ts';
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -124,6 +125,7 @@ app.get('/api/covers/:filename', (req: Request, res: Response) => {
 // Mount structured study materials router (Editing, Terminology, Text Comprehension)
 app.use(createStudyItemsRouter());
 app.use(createSimulationsRouter());
+app.use(createCurriculumRouter());
 
 // Stream uploaded MP3 with HTTP Range support for seeking
 app.get('/api/audio/:id/stream', (req: Request, res: Response) => {

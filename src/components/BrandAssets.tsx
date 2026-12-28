@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { BookOpen } from 'lucide-react';
+import { AdaptiveCover } from './AdaptiveCover';
 
 export function PrepexLogo({ size = 34 }: { size?: number }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -258,23 +259,7 @@ interface WorkCoverProps {
 }
 
 export function WorkCover({ title, author, coverUrl, className = '' }: WorkCoverProps) {
-  const [imgErr, setImgErr] = useState(false);
-
-  if (coverUrl && !imgErr) {
-    return (
-      <div className={`relative overflow-hidden bg-[#E8EDE8] ${className}`}>
-        <img
-          src={coverUrl}
-          alt={title}
-          referrerPolicy="no-referrer"
-          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-          onError={() => setImgErr(true)}
-        />
-      </div>
-    );
-  }
-
-  return (
+  const placeholder = (
     <div
       className={`relative overflow-hidden bg-gradient-to-br from-[#347653] via-[#2A6043] to-[#214C38] p-6 flex flex-col justify-between text-white ${className}`}
     >
@@ -297,4 +282,19 @@ export function WorkCover({ title, author, coverUrl, className = '' }: WorkCover
       </div>
     </div>
   );
+
+  if (coverUrl) {
+    return (
+      <AdaptiveCover
+        src={coverUrl}
+        alt={title}
+        mode="card"
+        hoverZoom
+        className={className}
+        fallback={placeholder}
+      />
+    );
+  }
+
+  return placeholder;
 }

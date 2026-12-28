@@ -31,6 +31,7 @@ import type {
   StudyItemType,
 } from '../types/studyItems';
 import { StudyTypeBadge } from './StudyItemViews';
+import { AdaptiveCover } from './AdaptiveCover';
 
 interface AdminMaterialsStudioProps {
   onDataChanged: () => void;
@@ -731,10 +732,11 @@ export function AdminMaterialsStudio({ onDataChanged }: AdminMaterialsStudioProp
                     >
                       <div className="w-14 h-10 rounded-lg overflow-hidden shrink-0 bg-[#EEF1EA] border border-[#E1E2D7] flex items-center justify-center">
                         {item.coverUrl ? (
-                          <img
+                          <AdaptiveCover
                             src={item.coverUrl}
                             alt={item.title}
-                            className="w-full h-full object-cover"
+                            mode="card"
+                            className="w-full h-full"
                           />
                         ) : item.itemType === 'editing' ? (
                           <FileEdit size={15} className="text-[#8A5A16]" />
@@ -942,10 +944,11 @@ export function AdminMaterialsStudio({ onDataChanged }: AdminMaterialsStudioProp
                     </label>
                     <div className="aspect-[16/10] w-full rounded-xl overflow-hidden border border-[#E1E2D7] bg-[#F4F5EF] flex items-center justify-center relative">
                       {activeCoverPreview ? (
-                        <img
+                        <AdaptiveCover
                           src={activeCoverPreview}
                           alt="ქავერის წინასწარი ნახვა"
-                          className="w-full h-full object-cover"
+                          mode="card"
+                          className="w-full h-full"
                         />
                       ) : (
                         <div className="text-center text-xs text-[#778278] px-4 space-y-1">
@@ -954,6 +957,9 @@ export function AdminMaterialsStudio({ onDataChanged }: AdminMaterialsStudioProp
                         </div>
                       )}
                     </div>
+                    <p className="text-[11px] leading-snug text-[#6E7A70]">
+                      ერთი ატვირთული ფოტო ავტომატურად მოერგება როგორც ქარდს (ცენტრირებით), ისე ტესტირების გვერდის სრულ ქავერს.
+                    </p>
                     <input
                       ref={fileInputRef}
                       type="file"

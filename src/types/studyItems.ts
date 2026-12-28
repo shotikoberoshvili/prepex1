@@ -13,6 +13,25 @@ export const STUDY_STATUS_LABELS: Record<StudyItemStatus, string> = {
   hidden: 'დამალული',
 };
 
+export const GEORGIAN_OPTION_LETTERS = [
+  'ა',
+  'ბ',
+  'გ',
+  'დ',
+  'ე',
+  'ვ',
+  'ზ',
+  'თ',
+  'ი',
+  'კ',
+  'ლ',
+  'მ',
+] as const;
+
+export function getGeorgianOptionLetter(index: number): string {
+  return GEORGIAN_OPTION_LETTERS[index] ?? String(index + 1);
+}
+
 export const COMPREHENSION_SKILL_TAGS = [
   'მთავარი სათქმელი',
   'ტექსტის იდეა',

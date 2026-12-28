@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import { apiRequest, formatDuration } from '../lib/api';
 import { QUESTION_TYPE_LABELS } from '../types/prepex';
+import { getGeorgianOptionLetter } from '../types/studyItems';
 import type { AuthUser, ExamAttemptResult, ExamDetail, ExamSummary } from '../types/prepex';
 import { ExamSimulationRunner } from './ExamSimulationRunner';
+import { EXAM_2027_META } from '../types/curriculum';
 import { SectionSceneBanner } from './PrepexScenes';
 
 interface ExamViewProps {
@@ -278,7 +280,7 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {ans.options.map((opt) => {
+                    {ans.options.map((opt, oi) => {
                       const picked = ans.selectedOptionIds.includes(opt.id);
                       const correct = Boolean(opt.isCorrect);
                       let cls = 'border-[#E1E2D7] bg-white text-[#2F3B31]';
@@ -290,7 +292,12 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
                           key={opt.id}
                           className={`rounded-xl border px-3.5 py-2.5 text-sm flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 ${cls}`}
                         >
-                          <span className="min-w-0 break-words">{opt.label}</span>
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current/25 text-xs font-bold">
+                              {getGeorgianOptionLetter(oi)}
+                            </span>
+                            <span className="min-w-0 break-words leading-relaxed">{opt.label}</span>
+                          </div>
                           <span className="text-xs whitespace-nowrap shrink-0">
                             {correct && picked
                               ? 'სწორი · არჩეული'
@@ -492,7 +499,7 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
                   {q.type === 'multiple_choice' && (
                     <p className="text-xs text-[#6E7A70] mb-1">შეგიძლია რამდენიმე პასუხის მონიშვნა.</p>
                   )}
-                  {q.options.map((opt) => {
+                  {q.options.map((opt, oi) => {
                     const checked = currentAnswer.selectedOptionIds.includes(opt.id);
                     return (
                       <button
@@ -506,15 +513,15 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
                         }`}
                       >
                         <span
-                          className={`w-5 h-5 shrink-0 border flex items-center justify-center text-xs ${
+                          className={`w-6 h-6 shrink-0 border flex items-center justify-center text-xs font-bold ${
                             q.type === 'multiple_choice' ? 'rounded-md' : 'rounded-full'
                           } ${
                             checked
                               ? 'border-[#347653] bg-[#347653] text-white'
-                              : 'border-[#B8C4BA] bg-white'
+                              : 'border-[#B8C4BA] bg-white text-[#214C38]'
                           }`}
                         >
-                          {checked ? '✓' : ''}
+                          {getGeorgianOptionLetter(oi)}
                         </span>
                         <span className="leading-snug">{opt.label}</span>
                       </button>
@@ -590,9 +597,9 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
   return (
     <div className="space-y-6 animate-prepex-in">
       <SectionSceneBanner
-        kicker="ეროვნული გამოცდის ფორმატი"
+        kicker="2027 · ეროვნული გამოცდის ფორმატი · 60 ქულა"
         title="გამოცდის სიმულაცია"
-        description="სრული სამნაწილიანი გამოცდა თანმიმდევრული ეტაპებით: რედაქტირება, ტექსტის გააზრება და თემა."
+        description="სრული სამნაწილიანი გამოცდა თანმიმდევრული ეტაპებით: I. რედაქტირება (16 ქ.), II. გააზრება (12 ქ.), III. თემა (32 ქ.) — 3 საათი და 30 წუთი."
         theme="exam"
       >
         <div className="flex flex-col min-[380px]:flex-row sm:inline-flex w-full sm:w-auto rounded-xl bg-[#0B1F16]/85 border border-[#DDEBDD]/20 p-1 gap-1">
@@ -620,6 +627,42 @@ export function ExamView({ user, onActivityRecorded, onOpenAuth }: ExamViewProps
           </button>
         </div>
       </SectionSceneBanner>
+
+      {examMode === 'simulation' && (
+        <section className="rounded-3xl border border-[#DFDAC9] bg-[#FFFDF7] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-editorial text-xl font-bold text-[#1D3528]">
+              2027 წლის გამოცდის სტრუქტურა — სულ {EXAM_2027_META.totalPoints} ქულა
+            </h2>
+            <span className="rounded-full bg-[#DCECE0] px-3.5 py-1 text-xs font-bold text-[#214C38]">
+              ხანგრძლივობა: {EXAM_2027_META.durationLabel}
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-[#DCE5DC] bg-[#F4F8F4] p-4">
+              <div className="text-xs font-bold text-[#347653]">I ნაწილი</div>
+              <div className="mt-1 font-semibold text-[#1D3528]">ტექსტის რედაქტირება</div>
+              <div className="mt-1 text-2xl font-bold text-[#214C38]">{EXAM_2027_META.editingPoints} ქ.</div>
+              <div className="mt-1 text-[11px] text-[#4E6155]">8 გრამ. · 2 სტილ. · 6 პუნქტ. (2026 სქემით)</div>
+            </div>
+            <div className="rounded-2xl border border-[#DCE5DC] bg-[#F4F8F4] p-4">
+              <div className="text-xs font-bold text-[#347653]">II ნაწილი</div>
+              <div className="mt-1 font-semibold text-[#1D3528]">წაკითხულის გააზრება</div>
+              <div className="mt-1 text-2xl font-bold text-[#214C38]">{EXAM_2027_META.comprehensionPoints} ქ.</div>
+              <div className="mt-1 text-[11px] text-[#4E6155]">12 კითხვა · მინუს ქულების გარეშე</div>
+            </div>
+            <div className="rounded-2xl border border-[#DCE5DC] bg-[#F4F8F4] p-4">
+              <div className="text-xs font-bold text-[#347653]">III ნაწილი</div>
+              <div className="mt-1 font-semibold text-[#1D3528]">წერითი დავალება (თემა)</div>
+              <div className="mt-1 text-2xl font-bold text-[#214C38]">{EXAM_2027_META.essayPoints} ქ.</div>
+              <div className="mt-1 text-[11px] text-[#4E6155]">2-ტექსტიანი არჩევანი · Prepex-ის რუბრიკით</div>
+            </div>
+          </div>
+          <p className="text-xs leading-relaxed text-[#5F5A4B]">
+            {EXAM_2027_META.essayRubricNote} არსებული შენახული სიმულაციები ფასდება მათში მითითებული მაქსიმალური ქულით.
+          </p>
+        </section>
+      )}
 
       {examMode === 'simulation' ? (
         <ExamSimulationRunner

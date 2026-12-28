@@ -22,6 +22,7 @@ import type {
 } from '../types/prepex';
 import type { StudyItemDetail, StudyItemSummary, StudyItemType } from '../types/studyItems';
 import { WorkCover } from './BrandAssets';
+import { AdaptiveCover } from './AdaptiveCover';
 import { AmbientPageOrnaments } from './EducationalMotion';
 import { SectionSceneBanner } from './PrepexScenes';
 import { RichTextView } from './RichTextView';
@@ -744,30 +745,46 @@ export function LibraryView({
                 className={`group prepex-card-hover animate-prepex-in text-left rounded-3xl bg-white border border-[#E1E2D7] overflow-hidden ${borderHover} flex flex-col`}
                 style={{ animationDelay: `${Math.min(idx, 8) * 55}ms` }}
               >
-                <div className="aspect-[16/10] w-full overflow-hidden bg-[#F7F5EC]">
-                  {item.coverUrl ? (
-                    <img
-                      src={item.coverUrl}
-                      alt={item.title}
-                      className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <div
-                      className={`h-full w-full bg-gradient-to-br ${placeholderBg} flex flex-col items-center justify-center p-5 text-center`}
-                    >
-                      {isEdit ? (
-                        <FileEdit size={30} className="opacity-70 mb-2" />
-                      ) : isTerm ? (
-                        <Sparkles size={30} className="opacity-70 mb-2" />
-                      ) : (
-                        <BookOpenCheck size={30} className="opacity-70 mb-2" />
-                      )}
-                      <span className="font-editorial text-lg font-bold line-clamp-2">
-                        {item.title}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                {item.coverUrl ? (
+                  <AdaptiveCover
+                    src={item.coverUrl}
+                    alt={item.title}
+                    mode="card"
+                    hoverZoom
+                    className="aspect-[16/10] w-full"
+                    fallback={
+                      <div
+                        className={`aspect-[16/10] w-full bg-gradient-to-br ${placeholderBg} flex flex-col items-center justify-center p-5 text-center`}
+                      >
+                        {isEdit ? (
+                          <FileEdit size={30} className="opacity-70 mb-2" />
+                        ) : isTerm ? (
+                          <Sparkles size={30} className="opacity-70 mb-2" />
+                        ) : (
+                          <BookOpenCheck size={30} className="opacity-70 mb-2" />
+                        )}
+                        <span className="font-editorial text-lg font-bold line-clamp-2">
+                          {item.title}
+                        </span>
+                      </div>
+                    }
+                  />
+                ) : (
+                  <div
+                    className={`aspect-[16/10] w-full bg-gradient-to-br ${placeholderBg} flex flex-col items-center justify-center p-5 text-center`}
+                  >
+                    {isEdit ? (
+                      <FileEdit size={30} className="opacity-70 mb-2" />
+                    ) : isTerm ? (
+                      <Sparkles size={30} className="opacity-70 mb-2" />
+                    ) : (
+                      <BookOpenCheck size={30} className="opacity-70 mb-2" />
+                    )}
+                    <span className="font-editorial text-lg font-bold line-clamp-2">
+                      {item.title}
+                    </span>
+                  </div>
+                )}
 
                 <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                   <div className="space-y-2.5">

@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   BookOpenCheck,
   CheckCircle2,
+  Eye,
   FileEdit,
   Link2,
   RotateCcw,
@@ -11,12 +14,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { getGeorgianOptionLetter } from '../types/studyItems';
 import type {
   ComprehensionSubmitResult,
   EditingCheckResult,
   StudyItemDetail,
   StudyItemType,
 } from '../types/studyItems';
+import { AdaptiveCover } from './AdaptiveCover';
 import { RichTextView } from './RichTextView';
 
 export function StudyTypeBadge({ type }: { type: StudyItemType }) {
@@ -88,13 +93,12 @@ export function EditingStudentView({
 
       <section className="rounded-3xl border border-[#E1E2D7] bg-white overflow-hidden">
         {item.coverUrl && (
-          <div className="h-52 sm:h-64 w-full bg-[#F7F5EC] overflow-hidden">
-            <img
-              src={item.coverUrl}
-              alt={item.title}
-              className="h-full w-full object-cover object-center"
-            />
-          </div>
+          <AdaptiveCover
+            src={item.coverUrl}
+            alt={item.title}
+            mode="full"
+            fullMaxHeightClass="max-h-[60vh] sm:max-h-[480px]"
+          />
         )}
         <div className="p-4 sm:p-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -288,13 +292,12 @@ export function TerminologyStudentView({
 
       <article className="rounded-[2rem] border border-[#CFE0DC] bg-white overflow-hidden shadow-xs">
         {item.coverUrl && (
-          <div className="h-56 sm:h-72 w-full bg-[#EBF3F1] overflow-hidden">
-            <img
-              src={item.coverUrl}
-              alt={item.title}
-              className="h-full w-full object-cover object-center"
-            />
-          </div>
+          <AdaptiveCover
+            src={item.coverUrl}
+            alt={item.title}
+            mode="full"
+            fullMaxHeightClass="max-h-[60vh] sm:max-h-[480px]"
+          />
         )}
 
         <div className="p-4 sm:p-10 space-y-6 sm:space-y-8">
@@ -394,8 +397,52 @@ export function TerminologyStudentView({
 }
 
 // ============================================================================
-// 3. TEXT COMPREHENSION STUDENT VIEW (Split reading pane + sequential questions)
+// 3. TEXT COMPREHENSION STUDENT VIEW
+//    Single-column vertical flow:
+//    1) Full adaptive cover photo -> 2) Full comfortable text ->
+//    3) One sequential question at a time (ა, ბ, გ, დ) ->
+//    4) Full results summary + step-by-step mistake review
 // ============================================================================
+
+interface StoredCompDraft {
+  answers: Record<string, string[]>;
+  currentIdx: number;
+}
+
+function readCompDraft(itemId: string): StoredCompDraft | null {
+  try {
+    const raw = sessionStorage.getItem(`prepex_comp_draft_${itemId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredCompDraft>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      answers:
+        parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : {},
+      currentIdx:
+        typeof parsed.currentIdx === 'number' && parsed.currentIdx >= 0
+          ? parsed.currentIdx
+          : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCompDraft(itemId: string, draft: StoredCompDraft) {
+  try {
+    sessionStorage.setItem(`prepex_comp_draft_${itemId}`, JSON.stringify(draft));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearCompDraft(itemId: string) {
+  try {
+    sessionStorage.removeItem(`prepex_comp_draft_${itemId}`);
+  } catch {
+    // ignore
+  }
+}
 
 export function ComprehensionStudentView({
   item,
@@ -407,14 +454,77 @@ export function ComprehensionStudentView({
   onActivityRecorded: () => void;
 }) {
   const questions = item.questions || [];
-  const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [answers, setAnswers] = useState<Record<string, string[]>>(() => {
+    const draft = readCompDraft(item.id);
+    if (!draft) return {};
+    const validIds = new Set(questions.map((q) => q.id));
+    const filtered: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(draft.answers)) {
+      if (validIds.has(k) && Array.isArray(v) && v.length > 0) {
+        filtered[k] = v;
+      }
+    }
+    return filtered;
+  });
+  const [currentIdx, setCurrentIdx] = useState<number>(() => {
+    const draft = readCompDraft(item.id);
+    if (!draft || questions.length === 0) return 0;
+    return Math.min(draft.currentIdx, Math.max(0, questions.length - 1));
+  });
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<ComprehensionSubmitResult | null>(null);
+  const [viewMode, setViewMode] = useState<'quiz' | 'results' | 'mistakes'>('quiz');
+  const [mistakeIdx, setMistakeIdx] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  const textSectionRef = useRef<HTMLElement | null>(null);
+  const questionStageRef = useRef<HTMLElement | null>(null);
+  const resultsTopRef = useRef<HTMLDivElement | null>(null);
+
+  // Persist sequential progress across refreshes until completion/restart
+  useEffect(() => {
+    if (result) return;
+    writeCompDraft(item.id, { answers, currentIdx });
+  }, [item.id, answers, currentIdx, result]);
+
+  const currentQuestion = questions[currentIdx] ?? null;
+  const currentSelectedIds = currentQuestion ? answers[currentQuestion.id] || [] : [];
+  const hasCurrentAnswer = currentSelectedIds.length > 0;
+  const isLastQuestion = questions.length > 0 && currentIdx === questions.length - 1;
+  const answeredCount = useMemo(
+    () => questions.filter((q) => (answers[q.id] || []).length > 0).length,
+    [questions, answers]
+  );
+
+  const wrongResults = useMemo(
+    () => (result ? result.results.filter((r) => !r.isCorrect) : []),
+    [result]
+  );
 
   function selectOption(qId: string, optId: string) {
     if (result) return;
     setAnswers((prev) => ({ ...prev, [qId]: [optId] }));
+    setError(null);
+  }
+
+  function scrollToQuestionStage() {
+    questionStageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function scrollToTextTop() {
+    textSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function handleNextOrFinish() {
+    if (!currentQuestion || !hasCurrentAnswer) return;
+    if (isLastQuestion) {
+      void handleSubmit();
+      return;
+    }
+    setCurrentIdx((prev) => Math.min(prev + 1, questions.length - 1));
+    window.requestAnimationFrame(() => {
+      questionStageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   async function handleSubmit() {
@@ -428,8 +538,14 @@ export function ComprehensionStudentView({
           body: JSON.stringify({ answers }),
         }
       );
+      clearCompDraft(item.id);
       setResult(res);
+      setViewMode('results');
+      setMistakeIdx(0);
       onActivityRecorded();
+      window.requestAnimationFrame(() => {
+        resultsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'შეფასება ვერ მოხერხდა.');
     } finally {
@@ -437,186 +553,605 @@ export function ComprehensionStudentView({
     }
   }
 
-  const answeredCount = Object.keys(answers).length;
+  function handleRestart() {
+    clearCompDraft(item.id);
+    setAnswers({});
+    setCurrentIdx(0);
+    setResult(null);
+    setViewMode('quiz');
+    setMistakeIdx(0);
+    setError(null);
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  function openMistakesReview() {
+    setMistakeIdx(0);
+    setViewMode('mistakes');
+    window.requestAnimationFrame(() => {
+      resultsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  const progressPct =
+    questions.length > 0 ? Math.round(((currentIdx + 1) / questions.length) * 100) : 0;
 
   return (
-    <div className="space-y-6 animate-prepex-in">
+    <div className="max-w-4xl mx-auto space-y-6 animate-prepex-in">
+      {/* Top Navigation & Progress Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-[#347653] hover:text-[#214C38]"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-[#347653] hover:text-[#214C38] transition"
         >
           <ArrowLeft size={16} /> სასწავლო მასალებზე დაბრუნება
         </button>
 
-        <div className="flex items-center gap-2 text-xs text-[#6E7A70] tabular-nums">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5F6C62] tabular-nums">
           <StudyTypeBadge type="comprehension" />
-          <span>
-            ნაპასუხებია: <strong className="text-[#214C38]">{answeredCount}</strong> / {questions.length}
-          </span>
+          {viewMode === 'quiz' && questions.length > 0 && (
+            <span className="rounded-full border border-[#D7E3D5] bg-white px-3 py-1 font-semibold text-[#214C38]">
+              კითხვა {currentIdx + 1} / {questions.length}
+            </span>
+          )}
+          {viewMode === 'results' && result && (
+            <span className="rounded-full border border-[#B9DEC8] bg-[#EAF5EF] px-3 py-1 font-semibold text-[#1D4632]">
+              შედეგი: {result.percentage}%
+            </span>
+          )}
+          {viewMode === 'mistakes' && wrongResults.length > 0 && (
+            <span className="rounded-full border border-[#EABAB8] bg-[#FCEFEE] px-3 py-1 font-semibold text-[#992F2B]">
+              შეცდომა {mistakeIdx + 1} / {wrongResults.length}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Independent Reading Pane + Sequential Questions Split */}
-      <div className="grid gap-6 lg:grid-cols-12 items-start">
-        {/* Reading Passage Column (sticky on desktop!) */}
-        <article className="lg:col-span-6 lg:sticky lg:top-20 rounded-3xl border border-[#E1E2D7] bg-white overflow-hidden lg:max-h-[calc(100dvh-6.5rem)] flex flex-col">
-          {item.coverUrl && (
-            <div className="h-48 w-full bg-[#F7F5EC] overflow-hidden shrink-0">
-              <img
-                src={item.coverUrl}
-                alt={item.title}
-                className="h-full w-full object-cover object-center"
-              />
-            </div>
-          )}
-          <div className="p-4 sm:p-8 overflow-y-auto space-y-4">
-            <div className="space-y-1 border-b border-[#ECEEE6] pb-4">
+      {/* ===================================================================== */}
+      {/* 1. FULL-WIDTH ADAPTIVE COVER PHOTO (never cropped)                    */}
+      {/* 2. FULL COMFORTABLE READING TEXT (no fixed height, no inner scroll)   */}
+      {/* ===================================================================== */}
+      <article
+        ref={textSectionRef}
+        className="scroll-mt-20 rounded-3xl border border-[#E1E2D7] bg-white overflow-hidden shadow-xs"
+      >
+        {item.coverUrl && (
+          <AdaptiveCover
+            src={item.coverUrl}
+            alt={item.textTitle || item.title}
+            mode="full"
+            fullMaxHeightClass="max-h-[68vh] sm:max-h-[560px]"
+          />
+        )}
+
+        <div className="p-5 sm:p-8 md:p-10 space-y-6">
+          <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#ECEEE6] pb-5">
+            <div className="space-y-1.5 min-w-0">
               {item.category && (
                 <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#347653]">
                   {item.category}
                 </div>
               )}
-              <h1 className="font-editorial text-[clamp(1.3rem,4.8vw,1.875rem)] leading-tight font-bold text-[#214C38] break-words">
+              <h1 className="font-editorial text-[clamp(1.4rem,4.8vw,2.15rem)] leading-tight font-bold text-[#214C38] break-words">
                 {item.textTitle || item.title}
               </h1>
               {item.authorName && (
                 <p className="text-sm font-medium text-[#6E7A70]">{item.authorName}</p>
               )}
             </div>
-            <div className="text-[15px] leading-[1.9] text-[#28362D] whitespace-pre-wrap">
-              {item.mainText || 'ტექსტი ჯერ არ არის შევსებული.'}
-            </div>
-          </div>
-        </article>
 
-        {/* Questions Column */}
-        <section className="lg:col-span-6 space-y-4">
-          {result && (
-            <div className="rounded-3xl border border-[#B9DEC8] bg-[#EAF5EF] p-6 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#1F563D]">
-                  შედეგი
-                </div>
-                <div className="font-editorial text-3xl font-bold text-[#1D4632] tabular-nums mt-0.5">
-                  {result.score} / {result.total} ({result.percentage}%)
-                </div>
-              </div>
+            {viewMode === 'quiz' && questions.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  setResult(null);
-                  setAnswers({});
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#B9DEC8] px-4 py-2 text-xs font-semibold text-[#1F563D] hover:bg-[#F7F5EC]"
+                onClick={scrollToQuestionStage}
+                className="shrink-0 self-start sm:self-end inline-flex items-center gap-1.5 rounded-full border border-[#C9DEC7] bg-[#F2F7F1] px-4 py-2 text-xs font-semibold text-[#214C38] hover:bg-[#DDEBDD] transition"
               >
-                <RotateCcw size={14} /> თავიდან გავლა
+                <span>კითხვაზე გადასვლა</span>
+                <ArrowDown size={14} />
               </button>
-            </div>
-          )}
+            )}
+          </header>
 
-          {error && (
-            <div className="rounded-xl border border-[#F2CECC] bg-[#FCEFEE] px-4 py-3 text-sm text-[#992F2B]">
-              {error}
-            </div>
-          )}
+          <div className="font-editorial text-[15.5px] sm:text-[17px] leading-[1.95] text-[#243429] whitespace-pre-wrap break-words">
+            {item.mainText || 'ტექსტი ჯერ არ არის შევსებული.'}
+          </div>
+        </div>
+      </article>
 
+      {error && (
+        <div className="rounded-2xl border border-[#F2CECC] bg-[#FCEFEE] px-4 py-3 text-sm text-[#992F2B]">
+          {error}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 3. SEQUENTIAL SINGLE-QUESTION MODE                                    */}
+      {/* ===================================================================== */}
+      {viewMode === 'quiz' && (
+        <section
+          ref={questionStageRef}
+          id="comp-question-stage"
+          className="scroll-mt-20 space-y-4"
+        >
           {questions.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-[#D0D7CB] bg-[#FBF8F0] p-10 text-center text-sm text-[#5F6C62]">
               ამ ტექსტზე კითხვები ჯერ არ არის დამატებული.
             </div>
           ) : (
-            <>
-              {questions.map((q, idx) => {
-                const qRes = result?.results.find((r) => r.questionId === q.id);
-                const picked = answers[q.id] || [];
-
-                return (
-                  <div
-                    key={q.id}
-                    className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-6 space-y-4"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-semibold text-[#214C38] tabular-nums">
-                          კითხვა {idx + 1}
+            currentQuestion && (
+              <div
+                key={currentQuestion.id}
+                className="animate-prepex-stage rounded-3xl border border-[#E1E2D7] bg-white p-5 sm:p-8 shadow-xs space-y-6"
+              >
+                {/* Progress Header */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-[#214C38] text-sm tabular-nums">
+                        კითხვა {currentIdx + 1} / {questions.length}
+                      </span>
+                      {currentQuestion.skillTag && (
+                        <span className="rounded-full bg-[#EEF4EC] border border-[#D4E4D1] px-2.5 py-0.5 text-[11px] font-medium text-[#347653]">
+                          {currentQuestion.skillTag}
                         </span>
-                        {q.skillTag && (
-                          <span className="rounded-full bg-[#EEF4EC] px-2.5 py-0.5 text-[11px] font-medium text-[#347653]">
-                            {q.skillTag}
-                          </span>
+                      )}
+                    </div>
+                    <span className="text-[#6E7A70] tabular-nums">
+                      ნაპასუხებია: <strong className="text-[#214C38]">{answeredCount}</strong> / {questions.length}
+                    </span>
+                  </div>
+
+                  <div className="h-2 w-full rounded-full bg-[#E8EFE6] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#347653] transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Question Prompt */}
+                <h2 className="font-editorial text-lg sm:text-[21px] font-semibold leading-snug text-[#214C38] break-words">
+                  {currentQuestion.prompt}
+                </h2>
+
+                {/* Four Options with Georgian Letters: ა, ბ, გ, დ */}
+                <div className="space-y-3" role="radiogroup" aria-label={currentQuestion.prompt}>
+                  {currentQuestion.options.map((opt, oi) => {
+                    const isSelected = currentSelectedIds.includes(opt.id);
+                    const letter = getGeorgianOptionLetter(oi);
+
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() => selectOption(currentQuestion.id, opt.id)}
+                        className={`w-full rounded-2xl border p-4 sm:p-4.5 text-left text-sm sm:text-[15px] transition-all flex items-start gap-3.5 ${
+                          isSelected
+                            ? 'border-[#347653] bg-[#E5F2E5] text-[#1C422E] shadow-xs'
+                            : 'border-[#E1E2D7] bg-[#FFFEFB] text-[#28362D] hover:border-[#347653]/65 hover:bg-[#F5F8F2]'
+                        }`}
+                      >
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors mt-0.5 ${
+                            isSelected
+                              ? 'bg-[#347653] text-white border border-[#347653]'
+                              : 'bg-white text-[#214C38] border border-[#C6D2C5]'
+                          }`}
+                        >
+                          {letter}
+                        </span>
+                        <span className="flex-1 leading-relaxed break-words">{opt.label}</span>
+                        {isSelected && (
+                          <CheckCircle2 size={18} className="text-[#347653] shrink-0 mt-1" />
                         )}
-                      </div>
-                      <h2 className="text-[15px] font-semibold leading-snug text-[#214C38]">
-                        {q.prompt}
-                      </h2>
-                    </div>
+                      </button>
+                    );
+                  })}
+                </div>
 
-                    <div className="space-y-2">
-                      {q.options.map((opt, oi) => {
-                        const isSelected = picked.includes(opt.id);
-                        const isCorrectOpt = qRes?.correctOptionIds.includes(opt.id);
-                        const isWrongSelected = Boolean(qRes && isSelected && !isCorrectOpt);
-
-                        let style =
-                          'border-[#E1E2D7] bg-white hover:border-[#347653]/60 hover:bg-[#F7F5EC]/60';
-                        if (qRes && isCorrectOpt) {
-                          style = 'border-[#347653] bg-[#EAF5EF] text-[#1D4632]';
-                        } else if (isWrongSelected) {
-                          style = 'border-[#C95854] bg-[#FCEFEE] text-[#992F2B]';
-                        } else if (isSelected) {
-                          style = 'border-[#347653] bg-[#DDEBDD]/55 text-[#214C38]';
-                        }
-
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={Boolean(result)}
-                            onClick={() => selectOption(q.id, opt.id)}
-                            className={`w-full rounded-2xl border p-3.5 text-left text-sm transition flex items-start gap-2.5 ${style}`}
-                          >
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current/25 text-xs font-semibold tabular-nums">
-                              {String.fromCharCode(65 + oi)}
-                            </span>
-                            <span className="flex-1 leading-relaxed">{opt.label}</span>
-                            {qRes && isCorrectOpt && (
-                              <CheckCircle2 size={17} className="text-[#266349] shrink-0 mt-0.5" />
-                            )}
-                            {isWrongSelected && (
-                              <XCircle size={17} className="text-[#B03A36] shrink-0 mt-0.5" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {qRes && qRes.explanation && (
-                      <div className="rounded-2xl border border-[#ECEEE6] bg-[#FBF8F0] p-4 text-xs sm:text-sm leading-relaxed text-[#38463B]">
-                        <strong className="font-semibold text-[#214C38]">განმარტება:</strong>{' '}
-                        {qRes.explanation}
-                      </div>
+                {/* Action Footer */}
+                <div className="pt-4 border-t border-[#ECEEE6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-[#6E7A70]">
+                    <button
+                      type="button"
+                      onClick={scrollToTextTop}
+                      className="inline-flex items-center gap-1 font-medium text-[#347653] hover:text-[#214C38] transition"
+                    >
+                      <ArrowUp size={13} /> ტექსტთან დაბრუნება
+                    </button>
+                    {!hasCurrentAnswer && (
+                      <span>გაგრძელებისთვის აირჩიე ერთი პასუხი.</span>
                     )}
                   </div>
-                );
-              })}
 
-              {!result && (
-                <div className="pt-2">
                   <button
                     type="button"
-                    disabled={submitting}
-                    onClick={handleSubmit}
-                    className="w-full sm:w-auto rounded-full bg-[#347653] px-8 py-3.5 text-sm font-semibold text-white transition hover:bg-[#214C38] disabled:opacity-50"
+                    disabled={!hasCurrentAnswer || submitting}
+                    onClick={handleNextOrFinish}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#347653] px-7 py-3 text-sm font-semibold text-white transition hover:bg-[#214C38] disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    {submitting ? 'მოწმდება...' : 'დავალების დასრულება'}
+                    {submitting ? (
+                      'ითვლება შედეგი...'
+                    ) : isLastQuestion ? (
+                      <>
+                        <CheckCircle2 size={16} />
+                        ტესტის დასრულება
+                      </>
+                    ) : (
+                      <>
+                        შემდეგი კითხვა
+                        <ArrowRight size={16} />
+                      </>
+                    )}
                   </button>
                 </div>
-              )}
-            </>
+              </div>
+            )
           )}
         </section>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 4. FINAL RESULTS SCREEN (strictly real server-computed values)        */}
+      {/* ===================================================================== */}
+      <div ref={resultsTopRef} className="scroll-mt-20">
+        {viewMode === 'results' && result && (() => {
+          const correctCount = result.score;
+          const wrongCount = Math.max(0, result.total - result.score);
+
+          return (
+            <section className="space-y-6 animate-prepex-in">
+              {/* Summary Card */}
+              <div className="rounded-3xl border border-[#C3DEC5] bg-white p-6 sm:p-9 shadow-xs space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#ECEEE6] pb-5">
+                  <div className="space-y-1">
+                    <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[#347653]">
+                      ტესტი დასრულებულია
+                    </div>
+                    <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-[#214C38]">
+                      საბოლოო შედეგი
+                    </h2>
+                  </div>
+
+                  <div className="inline-flex items-baseline gap-1.5 self-start sm:self-center rounded-2xl bg-[#EAF5EF] border border-[#B9DEC8] px-5 py-3">
+                    <span className="font-editorial text-3xl sm:text-4xl font-bold text-[#1D4632] tabular-nums">
+                      {result.percentage}%
+                    </span>
+                  </div>
+                </div>
+
+                {/* Real Metrics Grid */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tabular-nums">
+                  <div className="rounded-2xl border border-[#C3DEC5] bg-[#EFF6EF] p-4 space-y-1">
+                    <div className="text-xs font-medium text-[#2E5D40]">სწორი პასუხი</div>
+                    <div className="font-editorial text-2xl sm:text-3xl font-bold text-[#1D4632]">
+                      {correctCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-[#F0C8C6] bg-[#FCEFEE] p-4 space-y-1">
+                    <div className="text-xs font-medium text-[#8F2B27]">არასწორი პასუხი</div>
+                    <div className="font-editorial text-2xl sm:text-3xl font-bold text-[#992F2B]">
+                      {wrongCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-[#E1E2D7] bg-[#FBF8F0] p-4 space-y-1">
+                    <div className="text-xs font-medium text-[#5F6C62]">საბოლოო ქულა</div>
+                    <div className="font-editorial text-2xl sm:text-3xl font-bold text-[#214C38]">
+                      {result.score} / {result.total}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-[#D4E4D1] bg-[#F4F9F3] p-4 space-y-1">
+                    <div className="text-xs font-medium text-[#347653]">პროცენტი</div>
+                    <div className="font-editorial text-2xl sm:text-3xl font-bold text-[#214C38]">
+                      {result.percentage}%
+                    </div>
+                  </div>
+                </div>
+
+                {/* Visual Percentage Bar */}
+                <div className="space-y-1.5">
+                  <div className="h-2.5 w-full rounded-full bg-[#ECEEE6] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#347653] transition-all duration-700"
+                      style={{ width: `${result.percentage}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Required Action Buttons */}
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {wrongCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={openMistakesReview}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#992F2B] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#7D2421]"
+                    >
+                      <Eye size={16} />
+                      შეცდომების ნახვა ({wrongCount})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleRestart}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#347653] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#214C38]"
+                  >
+                    <RotateCcw size={15} />
+                    ტესტის თავიდან გავლა
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full border border-[#D4DFD2] bg-[#FAF9F3] px-6 py-3 text-sm font-semibold text-[#214C38] transition hover:bg-[#EEF4EC]"
+                  >
+                    <ArrowLeft size={15} />
+                    სასწავლო მასალებზე დაბრუნება
+                  </button>
+                </div>
+              </div>
+
+              {/* Per-Question Full Breakdown */}
+              <div className="space-y-4">
+                <h3 className="font-editorial text-xl font-bold text-[#214C38]">
+                  ყველა კითხვის განხილვა ({result.results.length})
+                </h3>
+
+                {result.results.map((qRes, idx) => {
+                  const selectedIdx = qRes.options.findIndex((o) =>
+                    qRes.selectedOptionIds.includes(o.id)
+                  );
+                  const correctIdx = qRes.options.findIndex((o) =>
+                    qRes.correctOptionIds.includes(o.id)
+                  );
+                  const selectedOpt = selectedIdx >= 0 ? qRes.options[selectedIdx] : null;
+                  const correctOpt = correctIdx >= 0 ? qRes.options[correctIdx] : null;
+
+                  return (
+                    <div
+                      key={qRes.questionId}
+                      className={`rounded-3xl border bg-white p-5 sm:p-6 space-y-4 ${
+                        qRes.isCorrect ? 'border-[#C3DEC5]' : 'border-[#EABAB8]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-[#214C38] tabular-nums">
+                            კითხვა {idx + 1}
+                          </span>
+                          {qRes.skillTag && (
+                            <span className="rounded-full bg-[#EEF4EC] px-2.5 py-0.5 text-[11px] font-medium text-[#347653]">
+                              {qRes.skillTag}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold ${
+                            qRes.isCorrect
+                              ? 'bg-[#EAF5EF] text-[#1D4632]'
+                              : 'bg-[#FCEFEE] text-[#992F2B]'
+                          }`}
+                        >
+                          {qRes.isCorrect ? (
+                            <>
+                              <CheckCircle2 size={14} /> სწორია
+                            </>
+                          ) : (
+                            <>
+                              <XCircle size={14} /> არასწორია
+                            </>
+                          )}
+                        </span>
+                      </div>
+
+                      <h4 className="font-editorial text-base sm:text-lg font-semibold leading-snug text-[#214C38]">
+                        {qRes.prompt}
+                      </h4>
+
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {/* Student's answer */}
+                        <div
+                          className={`rounded-2xl border p-3.5 text-sm space-y-1.5 ${
+                            qRes.isCorrect
+                              ? 'border-[#B9DEC8] bg-[#EAF5EF] text-[#1D4632]'
+                              : 'border-[#EABAB8] bg-[#FCEFEE] text-[#8F2B27]'
+                          }`}
+                        >
+                          <div className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
+                            შენი პასუხი
+                          </div>
+                          {selectedOpt ? (
+                            <div className="flex items-start gap-2.5">
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/80 text-xs font-bold">
+                                {getGeorgianOptionLetter(selectedIdx)}
+                              </span>
+                              <span className="leading-relaxed break-words">{selectedOpt.label}</span>
+                            </div>
+                          ) : (
+                            <span className="text-xs italic">პასუხი არ არის არჩეული</span>
+                          )}
+                        </div>
+
+                        {/* Correct answer */}
+                        <div className="rounded-2xl border border-[#B9DEC8] bg-[#EAF5EF] p-3.5 text-sm text-[#1D4632] space-y-1.5">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
+                            სწორი პასუხი
+                          </div>
+                          {correctOpt ? (
+                            <div className="flex items-start gap-2.5">
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#347653] text-white text-xs font-bold">
+                                {getGeorgianOptionLetter(correctIdx)}
+                              </span>
+                              <span className="leading-relaxed font-medium break-words">
+                                {correctOpt.label}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-xs italic">—</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {qRes.explanation && (
+                        <div className="rounded-2xl border border-[#E6DFC9] bg-[#FBF8F0] p-4 text-sm leading-relaxed text-[#38463B]">
+                          <strong className="font-semibold text-[#214C38]">განმარტება:</strong>{' '}
+                          {qRes.explanation}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })()}
+
+        {/* =================================================================== */}
+        {/* 5. DEDICATED STEP-BY-STEP MISTAKE REVIEW MODE                       */}
+        {/* =================================================================== */}
+        {viewMode === 'mistakes' && result && wrongResults.length > 0 && (() => {
+          const safeIdx = Math.min(mistakeIdx, wrongResults.length - 1);
+          const mistake = wrongResults[safeIdx];
+          const originalNumber =
+            result.results.findIndex((r) => r.questionId === mistake.questionId) + 1;
+
+          return (
+            <section className="space-y-5 animate-prepex-stage" key={mistake.questionId}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('results')}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-[#347653] hover:text-[#214C38]"
+                >
+                  <ArrowLeft size={16} /> სრულ შედეგებზე დაბრუნება
+                </button>
+                <span className="text-xs font-semibold text-[#992F2B] tabular-nums">
+                  შეცდომა {safeIdx + 1} / {wrongResults.length}
+                </span>
+              </div>
+
+              <div className="rounded-3xl border border-[#EABAB8] bg-white p-5 sm:p-8 shadow-xs space-y-6">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-[#FCEFEE] border border-[#EABAB8] px-3 py-1 font-semibold text-[#992F2B] tabular-nums">
+                        კითხვა #{originalNumber}
+                      </span>
+                      {mistake.skillTag && (
+                        <span className="rounded-full bg-[#EEF4EC] px-2.5 py-1 font-medium text-[#347653]">
+                          {mistake.skillTag}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[#F6DFDD] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#B03A36] transition-all duration-300"
+                      style={{
+                        width: `${Math.round(((safeIdx + 1) / wrongResults.length) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <h2 className="font-editorial text-lg sm:text-[21px] font-semibold leading-snug text-[#214C38]">
+                  {mistake.prompt}
+                </h2>
+
+                <div className="space-y-2.5">
+                  {mistake.options.map((opt, oi) => {
+                    const isPicked = mistake.selectedOptionIds.includes(opt.id);
+                    const isCorrectOpt = mistake.correctOptionIds.includes(opt.id);
+                    const letter = getGeorgianOptionLetter(oi);
+
+                    let cls = 'border-[#E1E2D7] bg-white text-[#4A574D]';
+                    let badgeCls = 'border-[#CBD5CA] bg-white text-[#4A574D]';
+                    if (isCorrectOpt) {
+                      cls = 'border-[#347653] bg-[#EAF5EF] text-[#1D4632] font-medium';
+                      badgeCls = 'border-[#347653] bg-[#347653] text-white';
+                    } else if (isPicked) {
+                      cls = 'border-[#C95854] bg-[#FCEFEE] text-[#992F2B]';
+                      badgeCls = 'border-[#C95854] bg-[#C95854] text-white';
+                    }
+
+                    return (
+                      <div
+                        key={opt.id}
+                        className={`rounded-2xl border p-4 text-sm flex items-start gap-3 ${cls}`}
+                      >
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold mt-0.5 ${badgeCls}`}
+                        >
+                          {letter}
+                        </span>
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="leading-relaxed break-words">{opt.label}</div>
+                          {isCorrectOpt && (
+                            <div className="text-[11px] font-semibold text-[#1F563D]">
+                              სწორი პასუხი
+                            </div>
+                          )}
+                          {isPicked && !isCorrectOpt && (
+                            <div className="text-[11px] font-semibold text-[#992F2B]">
+                              შენი მონიშნული პასუხი
+                            </div>
+                          )}
+                        </div>
+                        {isCorrectOpt && (
+                          <CheckCircle2 size={18} className="text-[#266349] shrink-0 mt-1" />
+                        )}
+                        {isPicked && !isCorrectOpt && (
+                          <XCircle size={18} className="text-[#B03A36] shrink-0 mt-1" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="rounded-2xl border border-[#E6DFC9] bg-[#FBF8F0] p-5 space-y-1.5 text-sm leading-relaxed text-[#38463B]">
+                  <div className="font-semibold text-[#214C38]">სწორი პასუხის განმარტება</div>
+                  <p>
+                    {mistake.explanation ||
+                      'ამ კითხვისთვის დამატებითი განმარტება მითითებული არ არის.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#ECEEE6]">
+                  <button
+                    type="button"
+                    disabled={safeIdx === 0}
+                    onClick={() => setMistakeIdx((prev) => Math.max(0, prev - 1))}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D4DFD2] bg-white px-5 py-2.5 text-xs sm:text-sm font-semibold text-[#214C38] hover:bg-[#F4F7F2] disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <ArrowLeft size={15} /> წინა შეცდომა
+                  </button>
+
+                  {safeIdx < wrongResults.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMistakeIdx((prev) => Math.min(wrongResults.length - 1, prev + 1))
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#347653] px-6 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#214C38]"
+                    >
+                      შემდეგი შეცდომა <ArrowRight size={15} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleRestart}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#347653] px-6 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#214C38]"
+                    >
+                      <RotateCcw size={14} /> ტესტის თავიდან გავლა
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          );
+        })()}
       </div>
     </div>
   );

@@ -22,7 +22,9 @@ import type {
   SimulationDetail,
   SimulationSummary,
 } from '../types/simulations';
+import { getGeorgianOptionLetter } from '../types/studyItems';
 import type { AuthUser } from '../types/prepex';
+import { AdaptiveCover } from './AdaptiveCover';
 import { AmbientPageOrnaments } from './EducationalMotion';
 
 interface ExamSimulationRunnerProps {
@@ -586,7 +588,7 @@ export function ExamSimulationRunner({
                 <h3 className="font-semibold text-base text-[#214C38]">{ans.prompt}</h3>
 
                 <div className="space-y-2">
-                  {ans.options.map((opt) => {
+                  {ans.options.map((opt, oi) => {
                     const picked = ans.selectedOptionIds.includes(opt.id);
                     const correct = Boolean(opt.isCorrect);
                     let cls = 'border-[#E1E2D7] bg-white text-[#2F3B31]';
@@ -598,7 +600,12 @@ export function ExamSimulationRunner({
                         key={opt.id}
                         className={`rounded-xl border px-3 sm:px-4 py-2.5 text-sm flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 ${cls}`}
                       >
-                        <span className="min-w-0 break-words">{opt.label}</span>
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current/25 text-xs font-bold">
+                            {getGeorgianOptionLetter(oi)}
+                          </span>
+                          <span className="min-w-0 break-words leading-relaxed">{opt.label}</span>
+                        </div>
                         <span className="text-xs shrink-0">
                           {correct && picked
                             ? 'სწორი · არჩეული'
@@ -693,13 +700,12 @@ export function ExamSimulationRunner({
 
         <div className="rounded-2xl bg-white border border-[#E1E2D7] overflow-hidden">
           {activeSim.compCoverUrl && (
-            <div className="aspect-[21/7] w-full overflow-hidden bg-[#EEF1EA]">
-              <img
-                src={activeSim.compCoverUrl}
-                alt={activeSim.title}
-                className="w-full h-full object-cover"
-              />
-            </div>
+            <AdaptiveCover
+              src={activeSim.compCoverUrl}
+              alt={activeSim.title}
+              mode="full"
+              fullMaxHeightClass="max-h-[42vh] sm:max-h-[380px]"
+            />
           )}
 
           <div className="p-4 sm:p-8 space-y-6">
@@ -960,13 +966,12 @@ export function ExamSimulationRunner({
             {/* Reading Pane */}
             <div className="lg:col-span-6 lg:sticky lg:top-52 rounded-2xl bg-white border border-[#E1E2D7] overflow-hidden">
               {activeSim.compCoverUrl && (
-                <div className="aspect-[16/9] w-full overflow-hidden bg-[#EEF1EA]">
-                  <img
-                    src={activeSim.compCoverUrl}
-                    alt={activeSim.compTextTitle || activeSim.title}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+                <AdaptiveCover
+                  src={activeSim.compCoverUrl}
+                  alt={activeSim.compTextTitle || activeSim.title}
+                  mode="full"
+                  fullMaxHeightClass="max-h-[45vh] sm:max-h-[340px]"
+                />
               )}
               <div className="p-6 space-y-3 max-h-[65vh] overflow-y-auto">
                 <div className="text-xs font-semibold text-[#347653]">
@@ -1018,27 +1023,29 @@ export function ExamSimulationRunner({
                       {q.prompt}
                     </h3>
                     <div className="space-y-2">
-                      {q.options.map((opt) => {
+                      {q.options.map((opt, oi) => {
                         const checked = selected.includes(opt.id);
                         return (
                           <button
                             key={opt.id}
                             type="button"
                             onClick={() => selectCompOption(q.id, opt.id)}
-                            className={`w-full text-left rounded-xl border px-4 py-3 text-sm transition-colors flex items-center gap-3 ${
+                            className={`w-full text-left rounded-xl border px-4 py-3 text-sm transition-colors flex items-start gap-3 ${
                               checked
                                 ? 'border-[#347653] bg-[#F2F6F2] text-[#214C38] font-medium'
                                 : 'border-[#E1E2D7] bg-white text-[#2F3B31] hover:border-[#A5BAA8]'
                             }`}
                           >
                             <span
-                              className={`w-4 h-4 shrink-0 rounded-full border flex items-center justify-center ${
-                                checked ? 'border-[#347653] bg-[#347653]' : 'border-[#B8C4BA]'
+                              className={`w-6 h-6 shrink-0 rounded-full border flex items-center justify-center text-xs font-bold mt-0.5 ${
+                                checked
+                                  ? 'border-[#347653] bg-[#347653] text-white'
+                                  : 'border-[#B8C4BA] bg-white text-[#214C38]'
                               }`}
                             >
-                              {checked && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                              {getGeorgianOptionLetter(oi)}
                             </span>
-                            <span className="leading-snug">{opt.label}</span>
+                            <span className="leading-snug flex-1 break-words">{opt.label}</span>
                           </button>
                         );
                       })}
@@ -1196,13 +1203,13 @@ export function ExamSimulationRunner({
             >
               <div>
                 {sim.compCoverUrl && (
-                  <div className="aspect-[16/8] w-full overflow-hidden bg-[#EEF1EA]">
-                    <img
-                      src={sim.compCoverUrl}
-                      alt={sim.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
+                  <AdaptiveCover
+                    src={sim.compCoverUrl}
+                    alt={sim.title}
+                    mode="card"
+                    hoverZoom
+                    className="aspect-[16/9] w-full"
+                  />
                 )}
                 <div className="p-4 sm:p-6 space-y-3">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
