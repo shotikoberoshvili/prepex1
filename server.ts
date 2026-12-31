@@ -39,12 +39,37 @@ import { createStudyItemsRouter } from './server/studyItems.ts';
 import { createSimulationsRouter } from './server/simulations.ts';
 import { createCurriculumRouter } from './server/curriculum.ts';
 import { sendContactNotificationEmail } from './server/mailer.ts';
+import {
+  ensureInitialNeonSeed,
+  flushNeonSync,
+  getNeonSyncStatus,
+  isNeonConfigured,
+  runUniqueIndexVerificationNow,
+  scheduleNeonSync,
+  syncNowToNeon,
+} from './server/neonPersistence.ts';
+import { listLocalBackups, runFullNeonMigration, verifyNeonParity } from './server/neonMigrate.ts';
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
 app.use(express.json({ limit: '4mb' }));
+
+// Automatically persist snapshots & uploaded files to Neon PostgreSQL after successful mutations
+app.use((req, res, next) => {
+  if (
+    req.path.startsWith('/api/') &&
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())
+  ) {
+    res.on('finish', () => {
+      if (res.statusCode < 400) {
+        scheduleNeonSync();
+      }
+    });
+  }
+  next();
+});
 
 // Safe file helper preventing path traversal
 function safeFilePath(baseDir: string, filename: string): string | null {
@@ -219,7 +244,38 @@ app.post('/api/auth/register', (req: Request, res: Response) => {
   res.status(201).json({ token, user: getUserById(userId) });
 });
 
+const authRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+function checkAuthRateLimit(req: Request, bucket: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  if (authRateLimits.size > 1000) {
+    for (const [k, v] of authRateLimits.entries()) {
+      if (v.resetAt <= now) authRateLimits.delete(k);
+    }
+  }
+  const forwarded = req.headers['x-forwarded-for'];
+  const ip =
+    (typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : undefined) ||
+    req.socket.remoteAddress ||
+    'unknown';
+  const key = `${bucket}:${ip}`;
+  const entry = authRateLimits.get(key);
+  if (!entry || entry.resetAt <= now) {
+    authRateLimits.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxRequests) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
 app.post('/api/auth/login', (req: Request, res: Response) => {
+  if (!checkAuthRateLimit(req, 'login', 15, 10 * 60 * 1000)) {
+    res.status(429).json({ error: 'ძალიან ბევრი მცდელობა. გთხოვთ, სცადოთ რამდენიმე წუთში.' });
+    return;
+  }
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'არასწორი მონაცემები.' });
@@ -258,6 +314,10 @@ app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
 
 // Password reset request + confirmation
 app.post('/api/auth/request-reset', (req: Request, res: Response) => {
+  if (!checkAuthRateLimit(req, 'reset_req', 8, 15 * 60 * 1000)) {
+    res.status(429).json({ error: 'ძალიან ბევრი მოთხოვნა. გთხოვთ, სცადოთ მოგვიანებით.' });
+    return;
+  }
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   if (!email) {
     res.status(400).json({ error: 'შეიყვანეთ ელფოსტა.' });
@@ -298,6 +358,10 @@ app.post('/api/auth/request-reset', (req: Request, res: Response) => {
 });
 
 app.post('/api/auth/confirm-reset', (req: Request, res: Response) => {
+  if (!checkAuthRateLimit(req, 'reset_confirm', 10, 15 * 60 * 1000)) {
+    res.status(429).json({ error: 'ძალიან ბევრი მცდელობა. გთხოვთ, სცადოთ მოგვიანებით.' });
+    return;
+  }
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
@@ -2371,6 +2435,74 @@ app.get('/api/admin/exam-attempts', requireAdmin, (_req: AuthedRequest, res: Res
 });
 
 // =========================================================================
+// ADMIN NEON POSTGRESQL MIGRATION & PARITY VERIFICATION
+// =========================================================================
+
+app.get('/api/admin/neon-status', requireAdmin, async (_req: AuthedRequest, res: Response) => {
+  const sync = getNeonSyncStatus();
+  const backups = listLocalBackups();
+  if (!isNeonConfigured()) {
+    res.json({ configured: false, ok: false, sync, backups });
+    return;
+  }
+  try {
+    const dbPath = path.resolve(process.cwd(), 'data', 'prepex.db');
+    const parity = await verifyNeonParity(dbPath);
+    res.json({
+      configured: true,
+      ...parity,
+      sync,
+      backups,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Verification error';
+    res.status(502).json({
+      configured: true,
+      ok: false,
+      error: msg.replace(/postgres(ql)?:\/\/\S+/gi, '[postgres-url]').slice(0, 180),
+      sync,
+      backups,
+    });
+  }
+});
+
+app.post('/api/admin/neon-ensure-unique-indexes', requireAdmin, async (_req: AuthedRequest, res: Response) => {
+  if (!isNeonConfigured()) {
+    res.status(400).json({ error: 'DATABASE_URL არ არის კონფიგურირებული სერვერის Secrets-ში.' });
+    return;
+  }
+  try {
+    const uniqueIndexReport = await runUniqueIndexVerificationNow();
+    res.json({ uniqueIndexReport, sync: getNeonSyncStatus() });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'UNIQUE index verification error';
+    res.status(500).json({
+      error: msg.replace(/postgres(ql)?:\/\/\S+/gi, '[postgres-url]').slice(0, 200),
+      sync: getNeonSyncStatus(),
+    });
+  }
+});
+
+app.post('/api/admin/neon-migrate', requireAdmin, async (_req: AuthedRequest, res: Response) => {
+  if (!isNeonConfigured()) {
+    res.status(400).json({ error: 'DATABASE_URL არ არის კონფიგურირებული სერვერის Secrets-ში.' });
+    return;
+  }
+  try {
+    const dbPath = path.resolve(process.cwd(), 'data', 'prepex.db');
+    const report = await runFullNeonMigration({ dbPath, createBackup: true, pruneDeleted: true });
+    await syncNowToNeon({ forceMirror: false });
+    res.json({ report, sync: getNeonSyncStatus(), backups: listLocalBackups() });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Migration error';
+    res.status(500).json({
+      error: msg.replace(/postgres(ql)?:\/\/\S+/gi, '[postgres-url]').slice(0, 200),
+      sync: getNeonSyncStatus(),
+    });
+  }
+});
+
+// =========================================================================
 // VITE MIDDLEWARE (DEV) OR STATIC SERVING (PROD)
 // =========================================================================
 
@@ -2394,9 +2526,36 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`PREPEX server listening on http://localhost:${PORT}`);
+    ensureInitialNeonSeed();
   });
+
+  let shutdownStarted = false;
+  const handleShutdown = async (signal: string) => {
+    if (shutdownStarted) return;
+    shutdownStarted = true;
+    console.log(`Received ${signal}, flushing Neon sync safely...`);
+    const forceExitTimer = setTimeout(() => {
+      console.warn('Shutdown timeout reached (20s), exiting safely.');
+      process.exit(0);
+    }, 20000);
+    forceExitTimer.unref();
+
+    server.close();
+    try {
+      await flushNeonSync();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`Shutdown Neon flush warning: ${msg.replace(/postgres(ql)?:\/\/\S+/gi, '[postgres-url]').slice(0, 180)}`);
+    } finally {
+      clearTimeout(forceExitTimer);
+      process.exit(0);
+    }
+  };
+
+  process.once('SIGTERM', () => void handleShutdown('SIGTERM'));
+  process.once('SIGINT', () => void handleShutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

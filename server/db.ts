@@ -1,7 +1,9 @@
+import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { restoreFromNeonBeforeDbOpen } from './neonPersistence.ts';
 
 export const DATA_DIR = path.resolve(process.cwd(), 'data');
 export const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
@@ -11,6 +13,9 @@ export const DB_PATH = path.resolve(DATA_DIR, 'prepex.db');
 
 fs.mkdirSync(AUDIO_DIR, { recursive: true });
 fs.mkdirSync(COVERS_DIR, { recursive: true });
+
+// Complete Neon restore strictly before opening SQLite so the live db handle is never overwritten
+await restoreFromNeonBeforeDbOpen();
 
 export const db = new DatabaseSync(DB_PATH);
 

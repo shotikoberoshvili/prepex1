@@ -1,0 +1,134 @@
+{
+  "configured": true,
+  "state": "ok",
+  "lastSuccessAt": "2026-12-31T12:46:29.906Z",
+  "lastFailureAt": null,
+  "lastError": null,
+  "consecutiveFailures": 0,
+  "retryAttempt": 0,
+  "maxRetries": 5,
+  "retriesRemaining": 5,
+  "nextRetryAt": null,
+  "lastDurationMs": null,
+  "lastSnapshotBytes": null,
+  "lastSnapshotSha256": null,
+  "lastMigratedMirrorRows": 0,
+  "lastDeletedMirrorRows": 0,
+  "lastUniqueIndexesEnsured": 7,
+  "lastMatchedTables": 45,
+  "lastSqliteTables": 45,
+  "uniqueIndexReport": {
+    "ok": true,
+    "checkedAt": "2026-12-31T12:46:29.906Z",
+    "totalRequired": 7,
+    "verifiedCount": 7,
+    "createdCount": 7,
+    "alreadyExistsCount": 0,
+    "conflictCount": 0,
+    "errorCount": 0,
+    "items": [
+      {
+        "table": "audio_files",
+        "columns": [
+          "chapter_id"
+        ],
+        "indexName": "uq_audio_files_chapter_id",
+        "status": "created",
+        "existsInNeon": true,
+        "duplicateConflicts": 0,
+        "neonRowsBefore": 0,
+        "neonRowsAfter": 0,
+        "indexDef": "CREATE UNIQUE INDEX uq_audio_files_chapter_id ON public.audio_files USING btree (chapter_id)"
+      },
+      {
+        "table": "users",
+        "columns": [
+          "email"
+        ],
+        "indexName": "uq_users_email",
+        "status": "created",
+        "existsInNeon": true,
+        "duplicateConflicts": 0,
+        "neonRowsBefore": 1,
+        "neonRowsAfter": 1,
+        "indexDef": "CREATE UNIQUE INDEX uq_users_email ON public.users USING btree (email)"
+      },
+      {
+        "table": "chapter_materials",
+        "columns": [
+          "chapter_id",
+          "component_key"
+        ],
+        "indexName": "uq_chapter_materials_chapter_id_component_key",
+        "status": "created",
+        "existsInNeon": true,
+        "duplicateConflicts": 0,
+        "neonRowsBefore": 18,
+        "neonRowsAfter": 18,
+        "indexDef": "CREATE UNIQUE INDEX uq_chapter_materials_chapter_id_component_key ON public.chapter_materials USING btree (chapter_id, component_key)"
+      },
+      {
+        "table": "daily_activity",
+        "columns": [
+          "user_id",
+          "activity_date"
+        ],
+        "indexName": "uq_daily_activity_user_id_activity_date",
+        "status": "created",
+        "existsInNeon": true,
+        "duplicateConflicts": 0,
+        "neonRowsBefore": 1,
+        "neonRowsAfter": 1,
+        "indexDef": "CREATE UNIQUE INDEX uq_daily_activity_user_id_activity_date ON public.daily_activity USING btree (user_id, activity_date)"
+      },
+      {
+        "table": "pipo_categories",
+        "columns": [
+          "slug"
+        ],
+        "indexName": "uq_pipo_categories_slug",
+        "status": "created",
+        "existsInNeon": true,
+        "duplicateConflicts": 0,
+        "neonRowsBefore": 3,
+        "neonRowsAfter": 3,
+        "indexDef": "CREATE UNIQUE INDEX uq_pipo_categories_slug ON public.pipo_categories USING btree (slug)"
+      },
+      {
+        "table": "practice_modules",
+        "columns": [
+          "slug"
+        ],
+        "indexName": "uq_practice_modules_slug",
+        "status": "created",
+        "existsInNeon": true,
+        "duplicateConflicts": 0,
+        "neonRowsBefore": 6,
+        "neonRowsAfter": 6,
+        "indexDef": "CREATE UNIQUE INDEX uq_practice_modules_slug ON public.practice_modules USING btree (slug)"
+      },
+      {
+        "table": "user_progress",
+        "columns": [
+          "user_id",
+          "chapter_id",
+          "component_key"
+        ],
+        "indexName": "uq_user_progress_user_id_chapter_id_component_key",
+        "status": "created",
+        "existsInNeon": true,
+        "duplicateConflicts": 0,
+        "neonRowsBefore": 0,
+        "neonRowsAfter": 0,
+        "indexDef": "CREATE UNIQUE INDEX uq_user_progress_user_id_chapter_id_component_key ON public.user_progress USING btree (user_id, chapter_id, component_key)"
+      }
+    ]
+  },
+  "lastMediaWarning": null,
+  "mediaSkippedLargeFiles": [],
+  "mediaSyncedCount": 0,
+  "maxNeonMediaBytes": 12582912,
+  "syncInFlight": false,
+  "pendingSync": false,
+  "updatedAt": "2026-12-31T12:46:32.251Z"
+}
