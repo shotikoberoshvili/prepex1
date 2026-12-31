@@ -1,7 +1,7 @@
 import express from 'express';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { db, newId, nowIso, recordDailyActivity } from './db.ts';
+import { db, getSetting, newId, nowIso, recordDailyActivity } from './db.ts';
 import { requireAdmin, requireAuth } from './auth.ts';
 import type { AuthedRequest } from './auth.ts';
 import {
@@ -195,10 +195,11 @@ function seedCurriculumIfEmpty(): void {
     }
   }
 
+  const hasExistingAdmin = getSetting('admin_claimed') === '1';
   const compCount = (
     db.prepare('SELECT COUNT(*) as c FROM curriculum_comp_exercises').get() as { c: number }
   ).c;
-  if (compCount === 0) {
+  if (compCount === 0 && !hasExistingAdmin) {
     const insertComp = db.prepare(`
       INSERT INTO curriculum_comp_exercises (
         id, title, genre, author_name, description, main_text, questions_json,

@@ -1214,11 +1214,12 @@ function seedIfEmpty(): void {
     );
   }
 
-  // Seed structured study items (Editing, Terminology, Comprehension) if empty
+  // Seed structured study items (Editing, Terminology, Comprehension) only on a fresh uninitialized DB
+  const hasExistingAdmin = getSetting('admin_claimed') === '1';
   const studyItemsCount = (
     db.prepare('SELECT COUNT(*) as c FROM study_items').get() as { c: number }
   ).c;
-  if (studyItemsCount === 0) {
+  if (studyItemsCount === 0 && !hasExistingAdmin) {
     const ts = nowIso();
     const insertItem = db.prepare(
       `INSERT INTO study_items (id, item_type, title, short_description, category, cover_url, status, sort_order, created_at, updated_at)
@@ -1492,9 +1493,9 @@ function seedIfEmpty(): void {
     );
   }
 
-  // Seed one complete 3-part sequential Exam Simulation if none exist
+  // Seed one complete 3-part sequential Exam Simulation only on a fresh uninitialized DB
   const simCount = (db.prepare('SELECT COUNT(*) as c FROM exam_simulations').get() as { c: number }).c;
-  if (simCount === 0) {
+  if (simCount === 0 && !hasExistingAdmin) {
     const ts = nowIso();
     const simId = newId();
     db.prepare(

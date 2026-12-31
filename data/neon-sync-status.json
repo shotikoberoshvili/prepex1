@@ -1,7 +1,7 @@
 {
   "configured": true,
   "state": "ok",
-  "lastSuccessAt": "2026-12-31T12:46:29.906Z",
+  "lastSuccessAt": "2026-12-31T13:41:01.594Z",
   "lastFailureAt": null,
   "lastError": null,
   "consecutiveFailures": 0,
@@ -9,21 +9,21 @@
   "maxRetries": 5,
   "retriesRemaining": 5,
   "nextRetryAt": null,
-  "lastDurationMs": null,
-  "lastSnapshotBytes": null,
-  "lastSnapshotSha256": null,
-  "lastMigratedMirrorRows": 0,
-  "lastDeletedMirrorRows": 0,
+  "lastDurationMs": 6519,
+  "lastSnapshotBytes": 765952,
+  "lastSnapshotSha256": "3d5f60f44dd0681e259c592b263751741ce47abfc8bb4c71278bfc12ca0f472d",
+  "lastMigratedMirrorRows": 163,
+  "lastDeletedMirrorRows": 2,
   "lastUniqueIndexesEnsured": 7,
   "lastMatchedTables": 45,
   "lastSqliteTables": 45,
   "uniqueIndexReport": {
     "ok": true,
-    "checkedAt": "2026-12-31T12:46:29.906Z",
+    "checkedAt": "2026-12-31T13:41:01.594Z",
     "totalRequired": 7,
     "verifiedCount": 7,
-    "createdCount": 7,
-    "alreadyExistsCount": 0,
+    "createdCount": 0,
+    "alreadyExistsCount": 7,
     "conflictCount": 0,
     "errorCount": 0,
     "items": [
@@ -33,7 +33,7 @@
           "chapter_id"
         ],
         "indexName": "uq_audio_files_chapter_id",
-        "status": "created",
+        "status": "already_exists",
         "existsInNeon": true,
         "duplicateConflicts": 0,
         "neonRowsBefore": 0,
@@ -46,7 +46,7 @@
           "email"
         ],
         "indexName": "uq_users_email",
-        "status": "created",
+        "status": "already_exists",
         "existsInNeon": true,
         "duplicateConflicts": 0,
         "neonRowsBefore": 1,
@@ -60,7 +60,7 @@
           "component_key"
         ],
         "indexName": "uq_chapter_materials_chapter_id_component_key",
-        "status": "created",
+        "status": "already_exists",
         "existsInNeon": true,
         "duplicateConflicts": 0,
         "neonRowsBefore": 18,
@@ -74,7 +74,7 @@
           "activity_date"
         ],
         "indexName": "uq_daily_activity_user_id_activity_date",
-        "status": "created",
+        "status": "already_exists",
         "existsInNeon": true,
         "duplicateConflicts": 0,
         "neonRowsBefore": 1,
@@ -87,7 +87,7 @@
           "slug"
         ],
         "indexName": "uq_pipo_categories_slug",
-        "status": "created",
+        "status": "already_exists",
         "existsInNeon": true,
         "duplicateConflicts": 0,
         "neonRowsBefore": 3,
@@ -100,7 +100,7 @@
           "slug"
         ],
         "indexName": "uq_practice_modules_slug",
-        "status": "created",
+        "status": "already_exists",
         "existsInNeon": true,
         "duplicateConflicts": 0,
         "neonRowsBefore": 6,
@@ -115,7 +115,7 @@
           "component_key"
         ],
         "indexName": "uq_user_progress_user_id_chapter_id_component_key",
-        "status": "created",
+        "status": "already_exists",
         "existsInNeon": true,
         "duplicateConflicts": 0,
         "neonRowsBefore": 0,
@@ -130,5 +130,5 @@
   "maxNeonMediaBytes": 12582912,
   "syncInFlight": false,
   "pendingSync": false,
-  "updatedAt": "2026-12-31T12:46:32.251Z"
+  "updatedAt": "2026-12-31T13:41:03.467Z"
 }

@@ -708,8 +708,7 @@ export function LibraryView({
   // =========================================================================
   const editingCount =
     studyItems.filter((i) => i.itemType === 'editing').length + currEditExercises.length;
-  const compCount =
-    studyItems.filter((i) => i.itemType === 'comprehension').length + currCompExercises.length;
+  const compCount = studyItems.filter((i) => i.itemType === 'comprehension').length;
   const termCount = studyItems.filter((i) => i.itemType === 'terminology').length;
 
   const directions: Array<{
@@ -1059,7 +1058,7 @@ export function LibraryView({
             ))}
           </div>
         )
-      ) : filteredStudyItems.length === 0 && filteredCurrComp.length === 0 && filteredCurrEdit.length === 0 ? (
+      ) : filteredStudyItems.length === 0 && filteredCurrEdit.length === 0 ? (
         <div className="rounded-2xl bg-white border border-[#E1E2D7] p-12 text-center space-y-2">
           <p className="text-[#214C38] font-medium">ამ განყოფილებაში მასალა ვერ მოიძებნა</p>
           <p className="text-sm text-[#6E7A70]">
@@ -1172,53 +1171,6 @@ export function LibraryView({
                   </button>
                 );
               })}
-            </div>
-          )}
-
-          {/* Existing 12-pt comprehension exercises (publicistic / popular-science) */}
-          {sectionTab === 'comprehension' && filteredCurrComp.length > 0 && (
-            <div className="space-y-3">
-              <h2 className="font-editorial text-lg font-bold text-[#214C38]">
-                სრული საგამოცდო გააზრების ტექსტები (12 ქულა)
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {filteredCurrComp.map((ex) => (
-                  <button
-                    key={ex.id}
-                    type="button"
-                    onClick={() => setSelectedCurrCompId(ex.id)}
-                    className="group prepex-card-hover text-left rounded-3xl bg-white border border-[#E1E2D7] p-6 hover:border-[#1F564F] flex flex-col justify-between gap-4"
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E5F2F0] border border-[#BDD9D4] px-3 py-1 text-[11px] font-semibold text-[#1F564F]">
-                          <BookOpenCheck size={12} /> {ex.genre}
-                        </span>
-                        <span className="text-[11px] font-bold text-[#347653] tabular-nums">
-                          {ex.maxScore} ქ.
-                        </span>
-                      </div>
-                      <h3 className="font-editorial text-xl font-semibold text-[#214C38] leading-snug">
-                        {ex.title}
-                      </h3>
-                      {ex.description && (
-                        <p className="text-sm text-[#5F6C62] line-clamp-2 leading-relaxed">
-                          {ex.description}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#ECEEE6] text-xs tabular-nums">
-                      <span className="text-[#6E7A70]">
-                        {ex.questionCount} კითხვა
-                        {ex.bestScore !== null ? ` · საუკეთესო: ${ex.bestScore}/${ex.maxScore}` : ''}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-semibold text-[#347653]">
-                        დაწყება <ArrowRight size={14} />
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
             </div>
           )}
 
