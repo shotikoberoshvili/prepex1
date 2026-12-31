@@ -4,7 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Flame, Mail, Menu, TrendingUp, User as UserIcon, X } from 'lucide-react';
+import { Mail, Menu, X } from 'lucide-react';
 import { apiRequest, setAuthToken } from './lib/api';
 import type { AppRoute, AuthUser, ComponentKey, DashboardData } from './types/prepex';
 import type { StudyItemType } from './types/studyItems';
@@ -26,7 +26,7 @@ interface NavOptions {
   chapterId?: string;
   componentKey?: ComponentKey;
   practiceModuleId?: string;
-  libraryTab?: 'works' | 'theory' | StudyItemType;
+  libraryTab?: 'hub' | 'works' | 'theory' | StudyItemType;
   examMode?: 'full' | 'focused' | 'legacy';
   examTrack?: CurriculumTrack;
   profileSection?: ProfileSectionKey;
@@ -60,7 +60,7 @@ function resolveLocationTarget(pathname: string, hash: string): PendingNav | nul
       return { target: 'contact' };
     case 'library':
     case 'materials':
-      return { target: 'library', opts: { libraryTab: 'works' } };
+      return { target: 'library', opts: { libraryTab: 'hub' } };
     case 'terminology':
       return { target: 'library', opts: { libraryTab: 'terminology' } };
     case 'editing':
@@ -103,7 +103,7 @@ export default function App() {
   const [libWorkId, setLibWorkId] = useState<string | null>(null);
   const [libChapterId, setLibChapterId] = useState<string | null>(null);
   const [libCompKey, setLibCompKey] = useState<ComponentKey | null>(null);
-  const [libTab, setLibTab] = useState<'works' | 'theory' | StudyItemType>('works');
+  const [libTab, setLibTab] = useState<'hub' | 'works' | 'theory' | StudyItemType>('hub');
   const [examInitialMode, setExamInitialMode] = useState<'full' | 'focused' | 'legacy'>('full');
   const [examInitialTrack, setExamInitialTrack] = useState<CurriculumTrack>('editing');
   const [profileSection, setProfileSection] = useState<ProfileSectionKey>('top');
@@ -163,7 +163,7 @@ export default function App() {
         setLibWorkId(opts?.workId ?? null);
         setLibChapterId(opts?.chapterId ?? null);
         setLibCompKey(opts?.componentKey ?? null);
-        setLibTab(opts?.libraryTab ?? 'works');
+        setLibTab(opts?.libraryTab ?? (opts?.workId || opts?.chapterId ? 'works' : 'hub'));
       }
       if (target === 'practice') {
         setExamInitialMode('focused');
@@ -315,14 +315,7 @@ export default function App() {
         : 'border-transparent text-[#495B4F] hover:text-[#1D4632] hover:border-[#75B891]/70'
     }`;
 
-  const personalLinkClass = (active: boolean) =>
-    `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap shrink-0 ${
-      active
-        ? 'bg-[#DCECE0] text-[#1D4632] font-semibold'
-        : 'text-[#43584B] hover:bg-[#E6EFE4] hover:text-[#1D4632]'
-    }`;
-
-  const memberPrimaryItems: Array<{
+  const memberNavItems: Array<{
     key: string;
     label: string;
     active: boolean;
@@ -337,71 +330,20 @@ export default function App() {
     {
       key: 'materials',
       label: 'სასწავლო მასალები',
-      active: route === 'library' && libTab !== 'terminology',
-      onClick: () => handleNavigate('library', { libraryTab: 'works' }),
-    },
-    {
-      key: 'editing',
-      label: 'რედაქტირება',
-      active: route === 'exam' && examInitialMode === 'focused' && examInitialTrack === 'editing',
-      onClick: () => handleNavigate('exam', { examMode: 'focused', examTrack: 'editing' }),
-    },
-    {
-      key: 'comprehension',
-      label: 'ტექსტის გააზრება',
-      active: route === 'exam' && examInitialMode === 'focused' && examInitialTrack === 'comprehension',
-      onClick: () => handleNavigate('exam', { examMode: 'focused', examTrack: 'comprehension' }),
-    },
-    {
-      key: 'terminology',
-      label: 'ტერმინოლოგია',
-      active: route === 'library' && libTab === 'terminology',
-      onClick: () => handleNavigate('library', { libraryTab: 'terminology' }),
+      active: route === 'library',
+      onClick: () => handleNavigate('library', { libraryTab: 'hub' }),
     },
     {
       key: 'simulation',
       label: 'გამოცდის სიმულაცია',
-      active: route === 'exam' && examInitialMode === 'full',
+      active: route === 'exam' || route === 'practice',
       onClick: () => handleNavigate('exam', { examMode: 'full' }),
     },
-  ];
-
-  const memberPersonalItems: Array<{
-    key: ProfileSectionKey;
-    label: string;
-    icon: React.FC<{ size?: number; className?: string }>;
-    badge?: string;
-    active: boolean;
-    onClick: () => void;
-  }> = [
     {
-      key: 'progress',
-      label: 'ჩემი პროგრესი',
-      icon: TrendingUp,
-      active: route === 'profile' && profileSection === 'progress',
-      onClick: () => handleNavigate('profile', { profileSection: 'progress' }),
-    },
-    {
-      key: 'calendar',
-      label: 'სასწავლო კალენდარი',
-      icon: CalendarDays,
-      active: route === 'profile' && profileSection === 'calendar',
-      onClick: () => handleNavigate('profile', { profileSection: 'calendar' }),
-    },
-    {
-      key: 'streak',
-      label: 'სტრიკი',
-      icon: Flame,
-      badge: `${dashboard?.currentStreak ?? 0}`,
-      active: route === 'profile' && profileSection === 'streak',
-      onClick: () => handleNavigate('profile', { profileSection: 'streak' }),
-    },
-    {
-      key: 'top',
-      label: 'პროფილი',
-      icon: UserIcon,
-      active: route === 'profile' && profileSection === 'top',
-      onClick: () => handleNavigate('profile', { profileSection: 'top' }),
+      key: 'contact',
+      label: 'კონტაქტი',
+      active: route === 'contact',
+      onClick: () => handleNavigate('contact'),
     },
   ];
 
@@ -429,9 +371,9 @@ export default function App() {
           </button>
 
           {/* Desktop Navigation — switches strictly by auth state */}
-          <nav className="hidden items-center gap-0.5 xl:gap-1.5 lg:flex" aria-label="მთავარი ნავიგაცია">
+          <nav className="hidden items-center gap-1 xl:gap-2 lg:flex" aria-label="მთავარი ნავიგაცია">
             {user
-              ? memberPrimaryItems.map((item) => (
+              ? memberNavItems.map((item) => (
                   <button
                     key={item.key}
                     type="button"
@@ -457,36 +399,23 @@ export default function App() {
           <div className="hidden items-center gap-2 lg:flex shrink-0">
             {user ? (
               <>
-                {user.role === 'admin' && (
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('admin')}
-                    className={`rounded-xl border px-3 py-2 text-xs font-semibold transition whitespace-nowrap ${
-                      route === 'admin'
-                        ? 'border-[#347653] bg-[#DCECE0] text-[#1D4632]'
-                        : 'border-[#CFDEC9] text-[#355342] hover:border-[#347653] hover:text-[#1D4632]'
-                    }`}
-                  >
-                    ადმინი
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => handleNavigate('profile', { profileSection: 'top' })}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition whitespace-nowrap ${
+                  className={`rounded-xl px-4 py-2 text-xs xl:text-sm font-bold transition whitespace-nowrap ${
                     route === 'profile'
                       ? 'bg-[#214C38] text-white'
                       : 'bg-[#347653] text-white hover:bg-[#2B6345]'
                   }`}
                 >
-                  პროფილი
+                  ჩემი გვერდი
                 </button>
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="rounded-xl border border-[#CFDEC9] px-3 py-2 text-xs font-medium text-[#46594D] transition hover:bg-[#EEF5EC] hover:text-[#214C38] whitespace-nowrap"
+                  className="rounded-xl border border-[#CFDEC9] px-3.5 py-2 text-xs xl:text-sm font-medium text-[#46594D] transition hover:bg-[#EEF5EC] hover:text-[#214C38] whitespace-nowrap"
                 >
-                  გამოსვლა
+                  გასვლა
                 </button>
               </>
             ) : (
@@ -521,58 +450,18 @@ export default function App() {
           </button>
         </div>
 
-        {/* Slim Personal Sub-Bar — strictly for authenticated desktop users */}
-        {user && (
-          <div className="hidden lg:block border-t border-[#E0E9DE] bg-[#F2F6F0]/95">
-            <div className="mx-auto flex h-10 max-w-7xl items-center justify-between px-6 gap-4">
-              <div className="flex items-center gap-1.5" aria-label="პირადი სივრცე">
-                {memberPersonalItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={item.onClick}
-                      className={personalLinkClass(item.active)}
-                    >
-                      <Icon
-                        size={13}
-                        className={
-                          item.key === 'streak' ? 'text-[#C98A2E] shrink-0' : 'text-[#347653] shrink-0'
-                        }
-                      />
-                      <span>{item.label}</span>
-                      {item.badge !== undefined && (
-                        <span className="ml-0.5 rounded-full bg-[#FDF3E1] border border-[#EED3A1] px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#8A5A16] tabular-nums">
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="text-[11px] font-medium text-[#5A6E61] truncate">
-                {user.firstName} {user.lastName}
-              </span>
-            </div>
-          </div>
-        )}
-
         {/* Mobile Menu Drawer */}
         {mobileMenuOpen && (
           <div className="border-t border-[#D6E1D5] bg-[#FAF8F1] px-4 pb-4 max-h-[calc(100dvh-4rem)] overflow-y-auto lg:hidden animate-prepex-in">
             {user ? (
-              <div className="py-2 space-y-4">
-                <nav className="flex flex-col space-y-1" aria-label="სასწავლო ნავიგაცია">
-                  <div className="px-3.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#5C7063]">
-                    სწავლა
-                  </div>
-                  {memberPrimaryItems.map((item) => (
+              <div className="py-2 space-y-2">
+                <nav className="flex flex-col space-y-1" aria-label="მთავარი ნავიგაცია">
+                  {memberNavItems.map((item) => (
                     <button
                       key={item.key}
                       type="button"
                       onClick={item.onClick}
-                      className={`rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                      className={`rounded-xl px-3.5 py-3 text-left text-sm font-medium transition ${
                         item.active
                           ? 'bg-[#347653] text-white'
                           : 'text-[#2C4235] hover:bg-[#EEF5EC]'
@@ -581,62 +470,28 @@ export default function App() {
                       {item.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('profile', { profileSection: 'top' })}
+                    className={`rounded-xl px-3.5 py-3 text-left text-sm font-medium transition ${
+                      route === 'profile'
+                        ? 'bg-[#347653] text-white'
+                        : 'text-[#2C4235] hover:bg-[#EEF5EC]'
+                    }`}
+                  >
+                    ჩემი გვერდი
+                  </button>
                 </nav>
 
-                <nav className="flex flex-col space-y-1 border-t border-[#DCE6DA] pt-3" aria-label="პირადი სივრცე">
-                  <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#5C7063]">
-                    პირადი სივრცე
-                  </div>
-                  {memberPersonalItems.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={item.onClick}
-                        className={`rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition flex items-center justify-between gap-2 ${
-                          item.active
-                            ? 'bg-[#DCECE0] text-[#1D4632] font-semibold'
-                            : 'text-[#2C4235] hover:bg-[#EEF5EC]'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Icon
-                            size={15}
-                            className={item.key === 'streak' ? 'text-[#C98A2E]' : 'text-[#347653]'}
-                          />
-                          {item.label}
-                        </span>
-                        {item.badge !== undefined && (
-                          <span className="rounded-full bg-[#FDF3E1] border border-[#EED3A1] px-2 py-0.5 text-[11px] font-bold text-[#8A5A16] tabular-nums">
-                            {item.badge}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                  {user.role === 'admin' && (
-                    <button
-                      type="button"
-                      onClick={() => handleNavigate('admin')}
-                      className={`rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
-                        route === 'admin'
-                          ? 'bg-[#214C38] text-white'
-                          : 'text-[#214C38] hover:bg-[#EEF5EC]'
-                      }`}
-                    >
-                      ადმინი
-                    </button>
-                  )}
-                </nav>
-
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="w-full rounded-xl border border-[#CFDEC9] bg-white py-2.5 text-sm font-semibold text-[#355342]"
-                >
-                  გამოსვლა
-                </button>
+                <div className="border-t border-[#DCE6DA] pt-2">
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full rounded-xl border border-[#CFDEC9] bg-white py-2.5 text-sm font-semibold text-[#355342] hover:bg-[#EEF5EC] transition"
+                  >
+                    გასვლა
+                  </button>
+                </div>
               </div>
             ) : (
               <>
@@ -821,7 +676,7 @@ export default function App() {
                     </button>
                   </li>
                   <li>
-                    <button type="button" onClick={() => handleNavigate('library', { libraryTab: 'works' })} className="hover:text-[#1D4632] transition">
+                    <button type="button" onClick={() => handleNavigate('library', { libraryTab: 'hub' })} className="hover:text-[#1D4632] transition">
                       სასწავლო მასალები
                     </button>
                   </li>

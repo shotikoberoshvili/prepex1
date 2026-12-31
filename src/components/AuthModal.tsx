@@ -1,23 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { X, ShieldCheck, ArrowRight, KeyRound } from 'lucide-react';
+import { X, ArrowRight, KeyRound } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../lib/api';
 import type { AuthUser } from '../types/prepex';
 import { PrepexLogo } from './BrandAssets';
 
 interface AuthModalProps {
   open: boolean;
-  initialMode?: 'login' | 'register' | 'reset' | 'admin_setup';
+  initialMode?: 'login' | 'register' | 'reset';
   onClose: () => void;
   onSuccess: (user: AuthUser) => void;
 }
 
 export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: AuthModalProps) {
-  const [mode, setMode] = useState<'login' | 'register' | 'reset' | 'admin_setup'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>(initialMode);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [passcode, setPasscode] = useState('');
   const [targetYear, setTargetYear] = useState(2027);
 
   // Reset flow
@@ -26,28 +25,17 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
   const [previewResetCode, setPreviewResetCode] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
 
-  const [bootstrap, setBootstrap] = useState<{
-    canClaim: boolean;
-    hasEnvPasscode: boolean;
-    adminExists: boolean;
-  }>({ canClaim: false, hasEnvPasscode: false, adminExists: true });
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setMode(initialMode);
+    setMode(initialMode === 'register' || initialMode === 'reset' ? initialMode : 'login');
     setError(null);
     setNotice(null);
     setPreviewResetCode(null);
     setResetStep('request');
-    apiRequest<{ canClaim: boolean; hasEnvPasscode: boolean; adminExists: boolean }>(
-      '/api/auth/admin-bootstrap-status'
-    )
-      .then((res) => setBootstrap(res))
-      .catch(() => {});
   }, [open, initialMode]);
 
   if (!open) return null;
@@ -70,14 +58,6 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
         const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/register', {
           method: 'POST',
           body: JSON.stringify({ firstName, lastName, email, password, targetYear }),
-        });
-        setAuthToken(res.token);
-        onSuccess(res.user);
-        onClose();
-      } else if (mode === 'admin_setup') {
-        const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/admin-bootstrap', {
-          method: 'POST',
-          body: JSON.stringify({ firstName, lastName, email, password, passcode, targetYear }),
         });
         setAuthToken(res.token);
         onSuccess(res.user);
@@ -138,7 +118,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
         </div>
 
         <div className="px-4 sm:px-6 py-4 sm:py-5">
-          {mode !== 'reset' && mode !== 'admin_setup' && (
+          {mode !== 'reset' && (
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[#EEF4EC] mb-5">
               <button
                 type="button"
@@ -181,20 +161,6 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
             </div>
           )}
 
-          {mode === 'admin_setup' && (
-            <div className="mb-4">
-              <div className="flex items-center gap-2 text-[#214C38] font-semibold text-lg mb-1">
-                <ShieldCheck size={19} className="text-[#347653]" />
-                ადმინისტრატორის ანგარიშის დაყენება
-              </div>
-              <p className="text-sm text-[#6E7A70]">
-                {bootstrap.hasEnvPasscode
-                  ? 'შეიყვანე სერვერზე მითითებული ADMIN_PASSCODE ადმინისტრატორის უფლების მისაღებად.'
-                  : 'პირველი გაშვებისთვის შექმენი პლატფორმის მთავარი ადმინისტრატორის ანგარიში. შექმნის შემდეგ ეს ფორმა ავტომატურად დაიკეტება.'}
-              </p>
-            </div>
-          )}
-
           {error && (
             <div className="mb-4 rounded-xl bg-[#FCEFEE] border border-[#F2CECC] px-4 py-3 text-sm text-[#992F2B]">
               {error}
@@ -213,7 +179,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
-            {(mode === 'register' || mode === 'admin_setup') && (
+            {mode === 'register' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#4A574D] mb-1">სახელი</label>
@@ -283,22 +249,6 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
               </div>
             )}
 
-            {mode === 'admin_setup' && bootstrap.hasEnvPasscode && (
-              <div>
-                <label className="block text-xs font-medium text-[#4A574D] mb-1">
-                  ადმინისტრატორის კოდი
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={passcode}
-                  onChange={(e) => setPasscode(e.target.value)}
-                  placeholder="ADMIN_PASSCODE"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E1E2D7] bg-white focus:border-[#347653] outline-none"
-                />
-              </div>
-            )}
-
             {mode === 'reset' && resetStep === 'confirm' && (
               <>
                 <div>
@@ -342,8 +292,6 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
                 ? 'შესვლა'
                 : mode === 'register'
                 ? 'ანგარიშის შექმნა'
-                : mode === 'admin_setup'
-                ? 'ადმინის ანგარიშის შექმნა'
                 : resetStep === 'request'
                 ? 'კოდის მიღება'
                 : 'პაროლის შეცვლა'}
@@ -366,7 +314,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
                 პაროლი დაგავიწყდა?
               </button>
             )}
-            {(mode === 'reset' || mode === 'admin_setup') && (
+            {mode === 'reset' && (
               <button
                 type="button"
                 onClick={() => {
@@ -377,19 +325,6 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
                 className="hover:text-[#214C38] underline-offset-2 hover:underline"
               >
                 დაბრუნება შესვლაზე
-              </button>
-            )}
-            {mode !== 'admin_setup' && (bootstrap.canClaim || bootstrap.hasEnvPasscode) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('admin_setup');
-                  setError(null);
-                  setNotice(null);
-                }}
-                className="text-[#347653] font-medium hover:underline underline-offset-2"
-              >
-                ადმინის პირველი დაყენება
               </button>
             )}
           </div>

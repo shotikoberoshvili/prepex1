@@ -124,6 +124,11 @@ export function EditingStudentView({
               {item.instruction}
             </div>
           )}
+
+          <div className="rounded-2xl border border-[#DDEBDD] bg-[#F4F8F4] px-4 py-3 text-xs leading-relaxed text-[#2F4A38]">
+            <strong>შეფასების წესი:</strong> სისტემა ამოწმებს <strong>მთლიან ტექსტს</strong> — არა მხოლოდ შენს მიერ შეცვლილ სიტყვებს.
+            სწორად შესწორებული შეცდომა: <strong>+1 ქ.</strong> · არასწორი ან ზედმეტი შესწორება: <strong>−1 ქ.</strong> · გამორჩენილი შეცდომა: <strong>0 ქ.</strong> (დამატებითი მინუსის გარეშე). თითოეული შეცდომა ფასდება მხოლოდ ერთხელ.
+          </div>
         </div>
       </section>
 
@@ -133,15 +138,26 @@ export function EditingStudentView({
         </div>
       )}
 
-      {/* Interactive editing workspace */}
-      <section className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-8 space-y-4">
+      {/* Interactive full-text editing workspace */}
+      <section className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-8 space-y-5">
+        {item.originalText && (
+          <div className="rounded-2xl border border-[#E6E2D5] bg-[#FAF8F1] p-4 sm:p-5 space-y-1.5">
+            <div className="text-[11px] font-bold uppercase tracking-[0.1em] text-[#6E7A70]">
+              საწყისი ტექსტი (მხოლოდ სანახავად)
+            </div>
+            <p className="text-[14.5px] leading-[1.8] text-[#3B483E] whitespace-pre-wrap break-words">
+              {item.originalText}
+            </p>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-editorial text-xl font-semibold text-[#214C38]">
-              გასარედაქტირებელი ტექსტი
+              გასარედაქტირებელი სრული ტექსტი
             </h2>
             <p className="text-xs text-[#6E7A70] mt-0.5">
-              ჩაასწორე შეცდომები პირდაპირ ქვემოთ მოცემულ ველში და დასრულების შემდეგ შეადარე სწორ ვარიანტს.
+              ჩაასწორე შეცდომები პირდაპირ სრულ ტექსტში და დასრულების შემდეგ შეამოწმე შედეგი.
             </p>
           </div>
           <button
@@ -154,10 +170,10 @@ export function EditingStudentView({
         </div>
 
         <textarea
-          rows={7}
+          rows={8}
           value={studentText}
           onChange={(e) => setStudentText(e.target.value)}
-          className="w-full rounded-2xl border border-[#D8CEB6] bg-[#FFFDF8] p-5 text-[15px] leading-[1.85] text-[#26372D] outline-none focus:border-[#8A5A16]"
+          className="w-full rounded-2xl border border-[#D8CEB6] bg-[#FFFDF8] p-4 sm:p-5 text-[15px] leading-[1.85] text-[#26372D] outline-none focus:border-[#8A5A16]"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -167,7 +183,7 @@ export function EditingStudentView({
             onClick={handleCheck}
             className="rounded-full bg-[#347653] px-7 py-3 text-sm font-semibold text-white transition hover:bg-[#214C38] disabled:opacity-50"
           >
-            {checking ? 'იხსნება...' : result ? 'განმარტებების განახლება' : 'დასრულება და სწორი ვარიანტის ნახვა'}
+            {checking ? 'მოწმდება...' : result ? 'ხელახლა შემოწმება' : 'შემოწმება და შედეგის ნახვა'}
           </button>
           {result && (
             <button
@@ -185,227 +201,284 @@ export function EditingStudentView({
       </section>
 
       {/* Revealed unified grading breakdown + corrected text + per-error detailed explanations */}
-      {result && (
-        <div className="space-y-6 animate-prepex-in">
-          {typeof result.score === 'number' && typeof result.maxScore === 'number' && (
-            <section className="rounded-3xl border border-[#C3DEC5] bg-white p-5 sm:p-7 space-y-5 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#347653]">
-                    რედაქტირების შეფასება (ერთიანი სისტემა)
+      {result && (() => {
+        const statusById = new Map<string, 'fixed' | 'wrong_fix' | 'missed'>();
+        for (const e of result.fixedErrors ?? []) statusById.set(e.id, 'fixed');
+        for (const e of result.wrongFixes ?? []) statusById.set(e.id, 'wrong_fix');
+        for (const e of result.missedErrors ?? []) statusById.set(e.id, 'missed');
+
+        const totalErrors =
+          result.totalErrors ??
+          (result.fixedErrors?.length ?? 0) +
+            (result.wrongFixes?.length ?? 0) +
+            (result.missedErrors?.length ?? 0);
+        const fixedCount = result.fixedCount ?? result.fixedErrors?.length ?? 0;
+        const wrongCount =
+          result.wrongCount ??
+          (result.wrongFixes?.length ?? 0) + (result.unnecessaryEdits?.length ?? 0);
+        const missedCount = result.missedCount ?? result.missedErrors?.length ?? 0;
+
+        return (
+          <div className="space-y-6 animate-prepex-in">
+            {typeof result.score === 'number' && typeof result.maxScore === 'number' && (
+              <section className="rounded-3xl border border-[#C3DEC5] bg-white p-5 sm:p-7 space-y-5 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#347653]">
+                      რედაქტირების შედეგი
+                    </div>
+                    <h3 className="font-editorial text-2xl font-bold text-[#214C38] mt-0.5">
+                      {item.title}
+                    </h3>
                   </div>
-                  <h3 className="font-editorial text-2xl font-bold text-[#214C38] mt-0.5">
-                    {item.title}
-                  </h3>
+                  <div className="rounded-2xl bg-[#EAF5EF] border border-[#B9DEC8] px-5 py-3 text-center tabular-nums">
+                    <div className="text-3xl font-bold text-[#1D4632]">
+                      {result.score} / {result.maxScore}
+                    </div>
+                    <div className="text-xs font-semibold text-[#2E5D40]">
+                      მიღებული ქულა ({result.percentage ?? 0}%)
+                    </div>
+                  </div>
                 </div>
-                <div className="rounded-2xl bg-[#EAF5EF] border border-[#B9DEC8] px-5 py-3 text-center tabular-nums">
-                  <div className="text-3xl font-bold text-[#1D4632]">
-                    {result.score} / {result.maxScore}
+
+                {/* Clear 4-metric KPI row */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+                  <div className="rounded-2xl border border-[#E2DDD0] bg-[#FAF8F1] p-3.5 text-center">
+                    <div className="text-[11px] font-semibold text-[#5E6A60]">შეცდომები სულ</div>
+                    <div className="text-xl font-bold text-[#1F3528] mt-0.5">{totalErrors}</div>
                   </div>
-                  <div className="text-xs font-semibold text-[#2E5D40]">
-                    ქულა ({result.percentage ?? 0}%)
+                  <div className="rounded-2xl border border-[#C3DBC9] bg-[#F2F8F3] p-3.5 text-center">
+                    <div className="text-[11px] font-semibold text-[#214C38]">სწორად შესწორებული</div>
+                    <div className="text-xl font-bold text-[#1E563B] mt-0.5">{fixedCount}</div>
+                  </div>
+                  <div className="rounded-2xl border border-[#E6CE9A] bg-[#FBF6E8] p-3.5 text-center">
+                    <div className="text-[11px] font-semibold text-[#6A5212]">არასწორი შესწორება</div>
+                    <div className="text-xl font-bold text-[#8A5A16] mt-0.5">{wrongCount}</div>
+                  </div>
+                  <div className="rounded-2xl border border-[#E8C5C2] bg-[#FCF5F4] p-3.5 text-center">
+                    <div className="text-[11px] font-semibold text-[#7A2A24]">გამორჩენილი</div>
+                    <div className="text-xl font-bold text-[#992F2B] mt-0.5">{missedCount}</div>
                   </div>
                 </div>
+
+                {result.integrityOk === false && result.integrityNote && (
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-[#E6CE9A] bg-[#FBF4E1] px-4 py-3 text-sm text-[#6A5212]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{result.integrityNote}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <span className="rounded-full bg-[#EAF4ED] px-3 py-1 text-[#214C38]">
+                    დარიცხული: +{result.rawEarned ?? 0} ქ.
+                  </span>
+                  <span className="rounded-full bg-[#FCEFEE] px-3 py-1 text-[#8F2B27]">
+                    დაკლებული (არასწორი/ზედმეტი): −{result.totalPenalty ?? 0} ქ.
+                  </span>
+                  <span className="rounded-full bg-[#F5F2E8] px-3 py-1 text-[#4E5A50]">
+                    გამორჩენილი: 0 ქ. (დამატებითი მინუსის გარეშე)
+                  </span>
+                  <span className="rounded-full bg-[#EAF0F4] px-3 py-1 text-[#2A4A5B]">
+                    საბოლოო ქულა: {result.score} / {result.maxScore}
+                  </span>
+                </div>
+
+                {result.categoryScores && result.categoryScores.length > 0 && (
+                  <div className="grid gap-3 md:grid-cols-3">
+                    {result.categoryScores.map((cat) => {
+                      const pct = cat.maxScore > 0 ? Math.round((cat.score / cat.maxScore) * 100) : 0;
+                      return (
+                        <div key={cat.key} className="rounded-2xl border border-[#E2DDD0] bg-[#FAF8F1] p-4 space-y-2">
+                          <div className="text-xs font-semibold text-[#4D5D52]">{cat.label}</div>
+                          <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                            <span className="text-xl font-bold text-[#1D3528]">
+                              {cat.score} / {cat.maxScore} ქ.
+                            </span>
+                            <span className="text-xs text-[#5B685E]">
+                              {cat.fixedCount}/{cat.totalCount}
+                              {cat.penaltyPoints > 0 ? ` · −${cat.penaltyPoints}` : ''}
+                            </span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-[#E5E1D6] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#347653]"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Buckets: Fixed / Wrong / Unnecessary / Missed */}
+                {((result.missedErrors?.length ?? 0) > 0 ||
+                  (result.wrongFixes?.length ?? 0) > 0 ||
+                  (result.unnecessaryEdits?.length ?? 0) > 0 ||
+                  (result.fixedErrors?.length ?? 0) > 0) && (
+                  <div className="grid gap-3 md:grid-cols-2 pt-2 border-t border-[#ECEEE6]">
+                    {result.fixedErrors && result.fixedErrors.length > 0 && (
+                      <div className="rounded-2xl border border-[#C3DBC9] bg-[#F2F8F3] p-4 space-y-2">
+                        <div className="text-xs font-bold text-[#214C38]">
+                          სწორად შესწორებული ადგილები ({result.fixedErrors.length})
+                        </div>
+                        <div className="space-y-1.5">
+                          {result.fixedErrors.map((e) => (
+                            <div key={e.id} className="text-xs text-[#1E3F2E] flex flex-wrap items-center gap-1.5">
+                              <span className="line-through text-[#6A766E]">{e.incorrectFragment}</span>
+                              <span>→</span>
+                              <span className="font-semibold">{e.correctFragment}</span>
+                              <span className="ml-auto font-bold">+{e.points}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {result.wrongFixes && result.wrongFixes.length > 0 && (
+                      <div className="rounded-2xl border border-[#E6CE9A] bg-[#FBF6E8] p-4 space-y-2">
+                        <div className="text-xs font-bold text-[#6A5212]">
+                          არასწორი შესწორებები ({result.wrongFixes.length} · −1 ქ.)
+                        </div>
+                        <div className="space-y-1.5">
+                          {result.wrongFixes.map((e) => (
+                            <div key={e.id} className="text-xs text-[#5D4915] flex flex-wrap items-center gap-1.5">
+                              <span className="line-through">{e.incorrectFragment}</span>
+                              <span>→</span>
+                              <span className="font-semibold text-[#214C38]">{e.correctFragment}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {result.missedErrors && result.missedErrors.length > 0 && (
+                      <div className="rounded-2xl border border-[#E8C5C2] bg-[#FCF5F4] p-4 space-y-2">
+                        <div className="text-xs font-bold text-[#7A2A24]">
+                          გამორჩენილი შეცდომები ({result.missedErrors.length} · 0 ქ.)
+                        </div>
+                        <div className="space-y-1.5">
+                          {result.missedErrors.map((e) => (
+                            <div key={e.id} className="text-xs text-[#5E2622] flex flex-wrap items-center gap-1.5">
+                              <span className="line-through">{e.incorrectFragment}</span>
+                              <span>→</span>
+                              <span className="font-semibold text-[#214C38]">{e.correctFragment}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {result.unnecessaryEdits && result.unnecessaryEdits.length > 0 && (
+                      <div className="rounded-2xl border border-[#E5DFCF] bg-[#FAF7EE] p-4 space-y-2">
+                        <div className="text-xs font-bold text-[#4D4738]">
+                          ზედმეტი ცვლილებები ({result.unnecessaryEdits.length} · −1 ქ.)
+                        </div>
+                        <div className="space-y-1">
+                          {result.unnecessaryEdits.map((u, ui) => (
+                            <div key={ui} className="text-xs text-[#575243]">
+                              „{u.fragment}“ — {u.reason}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+            <section className="grid gap-5 md:grid-cols-2">
+              <div className="rounded-3xl border border-[#E1E2D7] bg-[#FBF8F0] p-4 sm:p-6 space-y-2.5">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6E7A70]">
+                  შენი რედაქტირებული ვარიანტი
+                </h3>
+                <p className="text-[15px] leading-[1.8] text-[#26372D] whitespace-pre-wrap break-words">
+                  {studentText || 'ტექსტი ცარიელია.'}
+                </p>
               </div>
-
-              {result.integrityOk === false && result.integrityNote && (
-                <div className="flex items-start gap-2.5 rounded-2xl border border-[#E6CE9A] bg-[#FBF4E1] px-4 py-3 text-sm text-[#6A5212]">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{result.integrityNote}</span>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold">
-                <span className="rounded-full bg-[#EAF4ED] px-3 py-1 text-[#214C38]">
-                  მიღებული: +{result.rawEarned ?? 0} ქ.
-                </span>
-                <span className="rounded-full bg-[#FCEFEE] px-3 py-1 text-[#8F2B27]">
-                  დაკლებული (არასწორი / ზედმეტი): −{result.totalPenalty ?? 0} ქ.
-                </span>
-                <span className="rounded-full bg-[#F5F2E8] px-3 py-1 text-[#4E5A50]">
-                  გამოტოვებული: 0 ქ. (დამატებითი მინუსის გარეშე)
-                </span>
+              <div className="rounded-3xl border border-[#B9DEC8] bg-[#EAF5EF] p-4 sm:p-6 space-y-2.5">
+                <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#1F563D]">
+                  <CheckCircle2 size={14} /> სწორი, გასწორებული ტექსტი
+                </h3>
+                <p className="text-[15px] leading-[1.8] text-[#1D3E2D] whitespace-pre-wrap break-words">
+                  {result.correctedText || 'სწორი ვარიანტი ჯერ არ არის მითითებული.'}
+                </p>
               </div>
+            </section>
 
-              {result.categoryScores && result.categoryScores.length > 0 && (
-                <div className="grid gap-3 md:grid-cols-3">
-                  {result.categoryScores.map((cat) => {
-                    const pct = cat.maxScore > 0 ? Math.round((cat.score / cat.maxScore) * 100) : 0;
+            {result.errors.length > 0 && (
+              <section className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-8 space-y-4">
+                <h3 className="font-editorial text-xl font-bold text-[#214C38]">
+                  სწორი ვარიანტები და განმარტებები ({result.errors.length})
+                </h3>
+                <div className="space-y-3">
+                  {result.errors.map((err, idx) => {
+                    const st = statusById.get(err.id);
+                    const badge =
+                      st === 'fixed'
+                        ? { label: 'სწორად შესწორებულია (+1)', cls: 'bg-[#E4F0E5] text-[#1E563B]' }
+                        : st === 'wrong_fix'
+                          ? { label: 'არასწორი შესწორება (−1)', cls: 'bg-[#FBF0D4] text-[#7A5410]' }
+                          : st === 'missed'
+                            ? { label: 'გამორჩენილია (0)', cls: 'bg-[#FCEFEE] text-[#992F2B]' }
+                            : null;
                     return (
-                      <div key={cat.key} className="rounded-2xl border border-[#E2DDD0] bg-[#FAF8F1] p-4 space-y-2">
-                        <div className="text-xs font-semibold text-[#4D5D52]">{cat.label}</div>
-                        <div className="flex items-baseline justify-between gap-2 tabular-nums">
-                          <span className="text-xl font-bold text-[#1D3528]">
-                            {cat.score} / {cat.maxScore} ქ.
+                      <div
+                        key={err.id}
+                        className="rounded-2xl border border-[#ECEEE6] bg-[#FAFBF9] p-5 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#8A5A16] text-xs font-bold text-white tabular-nums">
+                            {idx + 1}
                           </span>
-                          <span className="text-xs text-[#5B685E]">
-                            {cat.fixedCount}/{cat.totalCount}
-                            {cat.penaltyPoints > 0 ? ` · −${cat.penaltyPoints}` : ''}
-                          </span>
+                          {err.errorType && (
+                            <span className="rounded-full bg-[#F9F1E1] px-2.5 py-0.5 text-[11px] font-semibold text-[#8A5A16]">
+                              {err.errorType}
+                            </span>
+                          )}
+                          {badge && (
+                            <span className={`ml-auto rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
+                              {badge.label}
+                            </span>
+                          )}
                         </div>
-                        <div className="h-2 w-full rounded-full bg-[#E5E1D6] overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-[#347653]"
-                            style={{ width: `${pct}%` }}
-                          />
+                        <div className="flex flex-wrap items-baseline gap-2 text-sm">
+                          {err.incorrectFragment && (
+                            <span className="rounded-lg bg-[#FCEFEE] px-2.5 py-1 text-[#992F2B] line-through">
+                              {err.incorrectFragment}
+                            </span>
+                          )}
+                          {err.incorrectFragment && err.correctFragment && (
+                            <ArrowRight size={14} className="text-[#778278] self-center" />
+                          )}
+                          {err.correctFragment && (
+                            <span className="rounded-lg bg-[#EAF5EF] px-2.5 py-1 font-semibold text-[#1F563D]">
+                              {err.correctFragment}
+                            </span>
+                          )}
                         </div>
+                        {err.explanation && (
+                          <p className="text-sm leading-relaxed text-[#38463B]">{err.explanation}</p>
+                        )}
                       </div>
                     );
                   })}
                 </div>
-              )}
+              </section>
+            )}
 
-              {/* Buckets: Fixed / Missed / Wrong / Unnecessary */}
-              {((result.missedErrors?.length ?? 0) > 0 ||
-                (result.wrongFixes?.length ?? 0) > 0 ||
-                (result.unnecessaryEdits?.length ?? 0) > 0 ||
-                (result.fixedErrors?.length ?? 0) > 0) && (
-                <div className="grid gap-3 md:grid-cols-2 pt-2 border-t border-[#ECEEE6]">
-                  {result.fixedErrors && result.fixedErrors.length > 0 && (
-                    <div className="rounded-2xl border border-[#C3DBC9] bg-[#F2F8F3] p-4 space-y-2">
-                      <div className="text-xs font-bold text-[#214C38]">
-                        სწორად გასწორებული ({result.fixedErrors.length})
-                      </div>
-                      <div className="space-y-1.5">
-                        {result.fixedErrors.map((e) => (
-                          <div key={e.id} className="text-xs text-[#1E3F2E] flex flex-wrap items-center gap-1.5">
-                            <span className="line-through text-[#6A766E]">{e.incorrectFragment}</span>
-                            <span>→</span>
-                            <span className="font-semibold">{e.correctFragment}</span>
-                            <span className="ml-auto font-bold">+{e.points}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {result.missedErrors && result.missedErrors.length > 0 && (
-                    <div className="rounded-2xl border border-[#E8C5C2] bg-[#FCF5F4] p-4 space-y-2">
-                      <div className="text-xs font-bold text-[#7A2A24]">
-                        გამოტოვებული ({result.missedErrors.length} · 0 ქ.)
-                      </div>
-                      <div className="space-y-1.5">
-                        {result.missedErrors.map((e) => (
-                          <div key={e.id} className="text-xs text-[#5E2622] flex flex-wrap items-center gap-1.5">
-                            <span className="line-through">{e.incorrectFragment}</span>
-                            <span>→</span>
-                            <span className="font-semibold text-[#214C38]">{e.correctFragment}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {result.wrongFixes && result.wrongFixes.length > 0 && (
-                    <div className="rounded-2xl border border-[#E6CE9A] bg-[#FBF6E8] p-4 space-y-2">
-                      <div className="text-xs font-bold text-[#6A5212]">
-                        არასწორი ჩასწორება ({result.wrongFixes.length} · −1 ქ.)
-                      </div>
-                      <div className="space-y-1.5">
-                        {result.wrongFixes.map((e) => (
-                          <div key={e.id} className="text-xs text-[#5D4915] flex flex-wrap items-center gap-1.5">
-                            <span className="line-through">{e.incorrectFragment}</span>
-                            <span>→</span>
-                            <span className="font-semibold text-[#214C38]">{e.correctFragment}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {result.unnecessaryEdits && result.unnecessaryEdits.length > 0 && (
-                    <div className="rounded-2xl border border-[#E5DFCF] bg-[#FAF7EE] p-4 space-y-2">
-                      <div className="text-xs font-bold text-[#4D4738]">
-                        ზედმეტი ცვლილებები ({result.unnecessaryEdits.length} · −1 ქ.)
-                      </div>
-                      <div className="space-y-1">
-                        {result.unnecessaryEdits.map((u, ui) => (
-                          <div key={ui} className="text-xs text-[#575243]">
-                            „{u.fragment}“ — {u.reason}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-
-          <section className="grid gap-5 md:grid-cols-2">
-            <div className="rounded-3xl border border-[#E1E2D7] bg-[#FBF8F0] p-4 sm:p-6 space-y-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6E7A70]">
-                შენი რედაქტირებული ვარიანტი
-              </h3>
-              <p className="text-[15px] leading-[1.8] text-[#26372D] whitespace-pre-wrap break-words">
-                {studentText || 'ტექსტი ცარიელია.'}
-              </p>
-            </div>
-            <div className="rounded-3xl border border-[#B9DEC8] bg-[#EAF5EF] p-4 sm:p-6 space-y-2.5">
-              <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-[#1F563D]">
-                <CheckCircle2 size={14} /> სწორი, გასწორებული ტექსტი
-              </h3>
-              <p className="text-[15px] leading-[1.8] text-[#1D3E2D] whitespace-pre-wrap break-words">
-                {result.correctedText || 'სწორი ვარიანტი ჯერ არ არის მითითებული.'}
-              </p>
-            </div>
-          </section>
-
-          {result.errors.length > 0 && (
-            <section className="rounded-3xl border border-[#E1E2D7] bg-white p-4 sm:p-8 space-y-4">
-              <h3 className="font-editorial text-xl font-bold text-[#214C38]">
-                შეცდომების დეტალური განმარტება ({result.errors.length})
-              </h3>
-              <div className="space-y-3">
-                {result.errors.map((err, idx) => (
-                  <div
-                    key={err.id}
-                    className="rounded-2xl border border-[#ECEEE6] bg-[#FAFBF9] p-5 space-y-2.5"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#8A5A16] text-xs font-bold text-white tabular-nums">
-                        {idx + 1}
-                      </span>
-                      {err.errorType && (
-                        <span className="rounded-full bg-[#F9F1E1] px-2.5 py-0.5 text-[11px] font-semibold text-[#8A5A16]">
-                          {err.errorType}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-baseline gap-2 text-sm">
-                      {err.incorrectFragment && (
-                        <span className="rounded-lg bg-[#FCEFEE] px-2.5 py-1 text-[#992F2B] line-through">
-                          {err.incorrectFragment}
-                        </span>
-                      )}
-                      {err.incorrectFragment && err.correctFragment && (
-                        <ArrowRight size={14} className="text-[#778278] self-center" />
-                      )}
-                      {err.correctFragment && (
-                        <span className="rounded-lg bg-[#EAF5EF] px-2.5 py-1 font-semibold text-[#1F563D]">
-                          {err.correctFragment}
-                        </span>
-                      )}
-                    </div>
-                    {err.explanation && (
-                      <p className="text-sm leading-relaxed text-[#38463B]">{err.explanation}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {result.extraNotes && (
-            <section className="rounded-2xl border border-[#DDEBDD] bg-[#F7F5EC] p-5 text-sm leading-relaxed text-[#2F3B31]">
-              <strong className="font-semibold text-[#214C38] block mb-1">
-                დამატებითი შენიშვნები:
-              </strong>
-              <span className="whitespace-pre-wrap">{result.extraNotes}</span>
-            </section>
-          )}
-        </div>
-      )}
+            {result.extraNotes && (
+              <section className="rounded-2xl border border-[#DDEBDD] bg-[#F7F5EC] p-5 text-sm leading-relaxed text-[#2F3B31]">
+                <strong className="font-semibold text-[#214C38] block mb-1">
+                  დამატებითი შენიშვნები:
+                </strong>
+                <span className="whitespace-pre-wrap">{result.extraNotes}</span>
+              </section>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -838,11 +911,6 @@ export function ComprehensionStudentView({
                       <span className="font-bold text-[#214C38] text-sm tabular-nums">
                         კითხვა {currentIdx + 1} / {questions.length}
                       </span>
-                      {currentQuestion.skillTag && (
-                        <span className="rounded-full bg-[#EEF4EC] border border-[#D4E4D1] px-2.5 py-0.5 text-[11px] font-medium text-[#347653]">
-                          {currentQuestion.skillTag}
-                        </span>
-                      )}
                     </div>
                     <span className="text-[#6E7A70] tabular-nums">
                       ნაპასუხებია: <strong className="text-[#214C38]">{answeredCount}</strong> / {questions.length}
@@ -1067,11 +1135,6 @@ export function ComprehensionStudentView({
                           <span className="font-bold text-[#214C38] tabular-nums">
                             კითხვა {idx + 1}
                           </span>
-                          {qRes.skillTag && (
-                            <span className="rounded-full bg-[#EEF4EC] px-2.5 py-0.5 text-[11px] font-medium text-[#347653]">
-                              {qRes.skillTag}
-                            </span>
-                          )}
                         </div>
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold ${
@@ -1192,11 +1255,6 @@ export function ComprehensionStudentView({
                       <span className="rounded-full bg-[#FCEFEE] border border-[#EABAB8] px-3 py-1 font-semibold text-[#992F2B] tabular-nums">
                         კითხვა #{originalNumber}
                       </span>
-                      {mistake.skillTag && (
-                        <span className="rounded-full bg-[#EEF4EC] px-2.5 py-1 font-medium text-[#347653]">
-                          {mistake.skillTag}
-                        </span>
-                      )}
                     </div>
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-[#F6DFDD] overflow-hidden">

@@ -170,6 +170,9 @@ function loadSimDetail(simId: string, includeAnswers: boolean): Record<string, u
     compQuestions,
     essayTitle: row.essay_title,
     essayPrompt: row.essay_prompt,
+    essayLiteraryTitle: row.essay_literary_title ?? '',
+    essayLiteraryAuthor: row.essay_literary_author ?? '',
+    essayLiteraryText: row.essay_literary_text ?? '',
     essayInstructions: row.essay_instructions,
     essayCriteria: row.essay_criteria,
     essayMaxScore: Number(row.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore),
@@ -266,6 +269,9 @@ function buildAttemptResult(attemptRow: Record<string, unknown>): Record<string,
     stage2Results: gradedStage2.results,
     essayTitle: String(sim.essay_title ?? ''),
     essayPrompt: String(sim.essay_prompt ?? ''),
+    essayLiteraryTitle: String(sim.essay_literary_title ?? ''),
+    essayLiteraryAuthor: String(sim.essay_literary_author ?? ''),
+    essayLiteraryText: String(sim.essay_literary_text ?? ''),
     essayInstructions: String(sim.essay_instructions ?? ''),
     essayCriteria: String(sim.essay_criteria ?? ''),
     essayMaxScore,
@@ -347,6 +353,73 @@ function clampMinutes(val: unknown, fallback = 0): number {
   const n = Math.floor(Number(val));
   if (!Number.isFinite(n) || n < 0) return fallback;
   return Math.min(600, n);
+}
+
+function computeRemainingSec(expiresAt: string | null | undefined, nowMs = Date.now()): number | null {
+  if (!expiresAt) return null;
+  const endMs = Date.parse(expiresAt);
+  if (!Number.isFinite(endMs)) return null;
+  return Math.max(0, Math.ceil((endMs - nowMs) / 1000));
+}
+
+function resolveSimTotalMinutes(sim: Record<string, unknown>): number {
+  const total = Math.max(0, Math.floor(Number(sim.total_time_minutes ?? 0)));
+  if (total > 0) return total;
+  const sum =
+    Math.max(0, Math.floor(Number(sim.editing_time_minutes ?? 0))) +
+    Math.max(0, Math.floor(Number(sim.comprehension_time_minutes ?? 0))) +
+    Math.max(0, Math.floor(Number(sim.essay_time_minutes ?? 0)));
+  return sum > 0 ? sum : 0;
+}
+
+function ensureAttemptTiming(
+  attempt: Record<string, unknown>,
+  simTotalMinutes: number
+): { startedAt: string; expiresAt: string | null; totalTimeLimitSec: number; remainingSec: number | null } {
+  const nowMs = Date.now();
+  let startedAt = typeof attempt.started_at === 'string' && attempt.started_at.trim() ? attempt.started_at : '';
+  let expiresAt = typeof attempt.expires_at === 'string' && attempt.expires_at.trim() ? attempt.expires_at : null;
+  let totalTimeLimitSec = Math.max(0, Math.floor(Number(attempt.total_time_limit_sec ?? 0)));
+
+  let needsUpdate = false;
+  if (!startedAt) {
+    const fallbackCreated =
+      typeof attempt.created_at === 'string' && Number.isFinite(Date.parse(attempt.created_at))
+        ? attempt.created_at
+        : new Date(nowMs).toISOString();
+    const elapsedSaved =
+      Math.max(0, Number(attempt.stage1_time_sec ?? 0)) +
+      Math.max(0, Number(attempt.stage2_time_sec ?? 0)) +
+      Math.max(0, Number(attempt.stage3_time_sec ?? 0));
+    startedAt =
+      elapsedSaved > 0 ? new Date(nowMs - elapsedSaved * 1000).toISOString() : fallbackCreated;
+    needsUpdate = true;
+  }
+
+  if (totalTimeLimitSec === 0 && simTotalMinutes > 0) {
+    totalTimeLimitSec = simTotalMinutes * 60;
+    needsUpdate = true;
+  }
+
+  if (!expiresAt && totalTimeLimitSec > 0) {
+    const startMs = Date.parse(startedAt);
+    const baseMs = Number.isFinite(startMs) ? startMs : nowMs;
+    expiresAt = new Date(baseMs + totalTimeLimitSec * 1000).toISOString();
+    needsUpdate = true;
+  }
+
+  if (needsUpdate && attempt.id) {
+    db.prepare(
+      'UPDATE sim_attempts SET started_at = ?, expires_at = ?, total_time_limit_sec = ? WHERE id = ?'
+    ).run(startedAt, expiresAt, totalTimeLimitSec, String(attempt.id));
+  }
+
+  return {
+    startedAt,
+    expiresAt,
+    totalTimeLimitSec,
+    remainingSec: computeRemainingSec(expiresAt, nowMs),
+  };
 }
 
 export function createSimulationsRouter(): express.Router {
@@ -502,25 +575,60 @@ export function createSimulationsRouter(): express.Router {
       )
       .all() as Array<Record<string, unknown>>;
 
+    // Attach current user's active in-progress attempt per simulation so cards show resume status & remaining time
+    const inProgressMap = new Map<string, Record<string, unknown>>();
+    if (req.user?.id) {
+      const activeRows = db
+        .prepare(
+          `SELECT * FROM sim_attempts
+           WHERE user_id = ? AND status = 'in_progress'
+           ORDER BY updated_at DESC`
+        )
+        .all(req.user.id) as Array<Record<string, unknown>>;
+      for (const a of activeRows) {
+        const sid = String(a.simulation_id);
+        if (!inProgressMap.has(sid)) inProgressMap.set(sid, a);
+      }
+    }
+
     res.json({
-      simulations: rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        description: r.description,
-        status: r.status,
-        totalTimeMinutes: Number(r.total_time_minutes ?? 0),
-        editingTimeMinutes: Number(r.editing_time_minutes ?? 0),
-        comprehensionTimeMinutes: Number(r.comprehension_time_minutes ?? 0),
-        essayTimeMinutes: Number(r.essay_time_minutes ?? 0),
-        compCoverUrl: r.comp_cover_url,
-        errorCount: Number(r.error_count ?? 0),
-        questionCount: Number(r.question_count ?? 0),
-        compMaxScore: Number(r.comp_max_score ?? 0),
-        essayMaxScore: Number(r.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore),
-        attemptCount: includeAll ? Number(r.attempt_count ?? 0) : undefined,
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-      })),
+      simulations: rows.map((r) => {
+        const simId = String(r.id);
+        const resolvedTotalMin = resolveSimTotalMinutes(r);
+        const active = inProgressMap.get(simId);
+        let inProgress: Record<string, unknown> | null = null;
+        if (active) {
+          const timing = ensureAttemptTiming(active, resolvedTotalMin);
+          inProgress = {
+            attemptId: String(active.id),
+            currentStage: Math.max(1, Math.min(3, Number(active.current_stage) || 1)),
+            startedAt: timing.startedAt,
+            expiresAt: timing.expiresAt,
+            totalTimeLimitSec: timing.totalTimeLimitSec,
+            remainingSec: timing.remainingSec,
+            updatedAt: String(active.updated_at ?? timing.startedAt),
+          };
+        }
+        return {
+          id: r.id,
+          title: r.title,
+          description: r.description,
+          status: r.status,
+          totalTimeMinutes: resolvedTotalMin,
+          editingTimeMinutes: Number(r.editing_time_minutes ?? 0),
+          comprehensionTimeMinutes: Number(r.comprehension_time_minutes ?? 0),
+          essayTimeMinutes: Number(r.essay_time_minutes ?? 0),
+          compCoverUrl: r.comp_cover_url,
+          errorCount: Number(r.error_count ?? 0),
+          questionCount: Number(r.question_count ?? 0),
+          compMaxScore: Number(r.comp_max_score ?? 0),
+          essayMaxScore: Number(r.essay_max_score ?? UNIFIED_EXAM_FORMAT.essayMaxScore),
+          attemptCount: includeAll ? Number(r.attempt_count ?? 0) : undefined,
+          inProgress,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        };
+      }),
     });
   });
 
@@ -618,18 +726,23 @@ export function createSimulationsRouter(): express.Router {
     res.json({ simulation: loadSimDetail(id, forAdmin) });
   });
 
-  // Start / resume attempt for authenticated student
+  // Start / resume attempt for authenticated student (server-authoritative timer survives refresh)
   router.post('/api/simulations/:id/start', requireAuth, (req: AuthedRequest, res: Response) => {
     const simId = String(req.params.id);
     const sim = db
-      .prepare('SELECT id, status, editing_original_text FROM exam_simulations WHERE id = ?')
-      .get(simId) as { id: string; status: string; editing_original_text: string } | undefined;
+      .prepare(
+        `SELECT id, status, editing_original_text,
+                total_time_minutes, editing_time_minutes, comprehension_time_minutes, essay_time_minutes
+         FROM exam_simulations WHERE id = ?`
+      )
+      .get(simId) as Record<string, unknown> | undefined;
 
     if (!sim || (sim.status !== 'published' && req.user!.role !== 'admin')) {
       res.status(404).json({ error: 'გამოცდის სიმულაცია ვერ მოიძებნა.' });
       return;
     }
 
+    const totalMin = resolveSimTotalMinutes(sim);
     const forceNew = Boolean(req.body?.forceNew);
     if (!forceNew) {
       const existing = db
@@ -639,6 +752,7 @@ export function createSimulationsRouter(): express.Router {
         .get(simId, req.user!.id) as Record<string, unknown> | undefined;
 
       if (existing) {
+        const timing = ensureAttemptTiming(existing, totalMin);
         let answers: Record<string, string[]> = {};
         try {
           answers = JSON.parse(String(existing.stage2_answers_json || '{}'));
@@ -648,8 +762,16 @@ export function createSimulationsRouter(): express.Router {
         res.json({
           attempt: {
             id: existing.id,
-            currentStage: Number(existing.current_stage),
-            stage1Text: String(existing.stage1_text || sim.editing_original_text || ''),
+            currentStage: Math.max(1, Math.min(3, Number(existing.current_stage) || 1)),
+            startedAt: timing.startedAt,
+            expiresAt: timing.expiresAt,
+            totalTimeLimitSec: timing.totalTimeLimitSec,
+            remainingSec: timing.remainingSec,
+            serverNow: nowIso(),
+            stage1Text:
+              existing.stage1_text !== null && existing.stage1_text !== undefined
+                ? String(existing.stage1_text)
+                : '',
             stage1TimeSec: Number(existing.stage1_time_sec || 0),
             stage2Answers: answers,
             stage2TimeSec: Number(existing.stage2_time_sec || 0),
@@ -667,18 +789,29 @@ export function createSimulationsRouter(): express.Router {
     }
 
     const id = newId();
-    const ts = nowIso();
+    const nowMs = Date.now();
+    const ts = new Date(nowMs).toISOString();
+    const totalTimeLimitSec = totalMin > 0 ? totalMin * 60 : 0;
+    const expiresAt =
+      totalTimeLimitSec > 0 ? new Date(nowMs + totalTimeLimitSec * 1000).toISOString() : null;
+
     db.prepare(
       `INSERT INTO sim_attempts (
-        id, simulation_id, user_id, status, current_stage, stage1_text, created_at, updated_at
-      ) VALUES (?, ?, ?, 'in_progress', 1, ?, ?, ?)`
-    ).run(id, simId, req.user!.id, sim.editing_original_text || '', ts, ts);
+        id, simulation_id, user_id, status, current_stage, stage1_text,
+        started_at, expires_at, total_time_limit_sec, created_at, updated_at
+      ) VALUES (?, ?, ?, 'in_progress', 1, '', ?, ?, ?, ?, ?)`
+    ).run(id, simId, req.user!.id, ts, expiresAt, totalTimeLimitSec, ts, ts);
 
     res.status(201).json({
       attempt: {
         id,
         currentStage: 1,
-        stage1Text: sim.editing_original_text || '',
+        startedAt: ts,
+        expiresAt,
+        totalTimeLimitSec,
+        remainingSec: computeRemainingSec(expiresAt, nowMs),
+        serverNow: ts,
+        stage1Text: '',
         stage1TimeSec: 0,
         stage2Answers: {},
         stage2TimeSec: 0,
@@ -689,7 +822,7 @@ export function createSimulationsRouter(): express.Router {
     });
   });
 
-  // Save draft progress of the current stage (strictly sequential — never allows going backwards)
+  // Save draft progress of the current stage (strictly sequential — never resets started_at / expires_at)
   router.post('/api/simulations/:id/save-stage', requireAuth, (req: AuthedRequest, res: Response) => {
     const simId = String(req.params.id);
     const attemptId = String(req.body?.attemptId || '');
@@ -707,7 +840,14 @@ export function createSimulationsRouter(): express.Router {
       return;
     }
 
-    const currentStage = Number(attempt.current_stage) as 1 | 2 | 3;
+    const simRow = db
+      .prepare(
+        'SELECT total_time_minutes, editing_time_minutes, comprehension_time_minutes, essay_time_minutes FROM exam_simulations WHERE id = ?'
+      )
+      .get(simId) as Record<string, unknown> | undefined;
+    const timing = ensureAttemptTiming(attempt, simRow ? resolveSimTotalMinutes(simRow) : 0);
+
+    const currentStage = Math.max(1, Math.min(3, Number(attempt.current_stage) || 1)) as 1 | 2 | 3;
     const ts = nowIso();
     const advanceTo = Number(req.body?.advanceTo || currentStage);
 
@@ -719,18 +859,18 @@ export function createSimulationsRouter(): express.Router {
       const stage1TimeSec = Math.max(0, Math.floor(Number(req.body?.stage1TimeSec ?? attempt.stage1_time_sec ?? 0)));
       db.prepare(
         `UPDATE sim_attempts
-         SET stage1_text = ?, stage1_time_sec = ?, stage1_completed_at = ?, current_stage = ?, updated_at = ?
+         SET stage1_text = ?, stage1_time_sec = ?, stage1_completed_at = COALESCE(stage1_completed_at, ?), current_stage = ?, updated_at = ?
          WHERE id = ?`
       ).run(stage1Text, stage1TimeSec, nextStage === 2 ? ts : null, nextStage, ts, attemptId);
     } else if (currentStage === 2) {
       const answersObj =
         req.body?.stage2Answers && typeof req.body.stage2Answers === 'object'
           ? req.body.stage2Answers
-          : {};
+          : parseJsonSafe<Record<string, unknown>>(attempt.stage2_answers_json, {});
       const stage2TimeSec = Math.max(0, Math.floor(Number(req.body?.stage2TimeSec ?? attempt.stage2_time_sec ?? 0)));
       db.prepare(
         `UPDATE sim_attempts
-         SET stage2_answers_json = ?, stage2_time_sec = ?, stage2_completed_at = ?, current_stage = ?, updated_at = ?
+         SET stage2_answers_json = ?, stage2_time_sec = ?, stage2_completed_at = COALESCE(stage2_completed_at, ?), current_stage = ?, updated_at = ?
          WHERE id = ?`
       ).run(JSON.stringify(answersObj), stage2TimeSec, nextStage === 3 ? ts : null, nextStage, ts, attemptId);
     } else {
@@ -743,7 +883,13 @@ export function createSimulationsRouter(): express.Router {
       ).run(essayText, stage3TimeSec, ts, ts, attemptId);
     }
 
-    res.json({ ok: true, currentStage: nextStage, savedAt: ts });
+    res.json({
+      ok: true,
+      currentStage: nextStage,
+      savedAt: ts,
+      remainingSec: timing.remainingSec,
+      expired: timing.remainingSec !== null && timing.remainingSec <= 0,
+    });
   });
 
   // Final submission of all 3 stages (auto-grades Stage 2, reveals Stage 1 comparison, queues Stage 3 essay for admin)
@@ -793,11 +939,27 @@ export function createSimulationsRouter(): express.Router {
       let attemptId = typeof req.body?.attemptId === 'string' ? req.body.attemptId : '';
       const existing = attemptId
         ? (db
-            .prepare('SELECT id, status FROM sim_attempts WHERE id = ? AND simulation_id = ? AND user_id = ?')
-            .get(attemptId, simId, req.user.id) as { id: string; status: string } | undefined)
+            .prepare(
+              'SELECT id, status, started_at, total_time_limit_sec FROM sim_attempts WHERE id = ? AND simulation_id = ? AND user_id = ?'
+            )
+            .get(attemptId, simId, req.user.id) as
+            | { id: string; status: string; started_at: string | null; total_time_limit_sec: number | null }
+            | undefined)
         : undefined;
 
       if (existing && existing.status === 'in_progress') {
+        const startMs = existing.started_at ? Date.parse(existing.started_at) : NaN;
+        const serverElapsedSec = Number.isFinite(startMs)
+          ? Math.max(0, Math.floor((Date.now() - startMs) / 1000))
+          : 0;
+        const limitSec = Math.max(0, Math.floor(Number(existing.total_time_limit_sec ?? 0)));
+        const authoritativeTotalTimeSec =
+          serverElapsedSec > 0
+            ? limitSec > 0
+              ? Math.min(limitSec, Math.max(totalTimeSec, serverElapsedSec))
+              : Math.max(totalTimeSec, serverElapsedSec)
+            : totalTimeSec;
+
         db.prepare(
           `UPDATE sim_attempts
            SET status = 'submitted', current_stage = 3, practice_mode = 'full_simulation',
@@ -826,7 +988,7 @@ export function createSimulationsRouter(): express.Router {
           ts,
           partialTotalScore,
           totalMaxScore,
-          totalTimeSec,
+          authoritativeTotalTimeSec,
           ts,
           ts,
           existing.id
@@ -917,6 +1079,9 @@ export function createSimulationsRouter(): express.Router {
         stage2Results: graded.results,
         essayTitle: String(sim.essay_title ?? ''),
         essayPrompt: String(sim.essay_prompt ?? ''),
+        essayLiteraryTitle: String(sim.essay_literary_title ?? ''),
+        essayLiteraryAuthor: String(sim.essay_literary_author ?? ''),
+        essayLiteraryText: String(sim.essay_literary_text ?? ''),
         essayInstructions: String(sim.essay_instructions ?? ''),
         essayCriteria: String(sim.essay_criteria ?? ''),
         essayMaxScore,
@@ -972,9 +1137,10 @@ export function createSimulationsRouter(): express.Router {
           total_time_minutes, editing_time_minutes, comprehension_time_minutes, essay_time_minutes,
           editing_instruction, editing_original_text, editing_corrected_text, editing_extra_notes,
           comp_text_title, comp_author_name, comp_main_text, comp_cover_url,
-          essay_title, essay_prompt, essay_instructions, essay_criteria, essay_max_score,
+          essay_title, essay_prompt, essay_literary_title, essay_literary_author, essay_literary_text,
+          essay_instructions, essay_criteria, essay_max_score,
           sort_order, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         title.slice(0, 220),
@@ -994,6 +1160,9 @@ export function createSimulationsRouter(): express.Router {
         String(body.compMainText ?? ''),
         String(body.essayTitle ?? ''),
         String(body.essayPrompt ?? ''),
+        String(body.essayLiteraryTitle ?? ''),
+        String(body.essayLiteraryAuthor ?? ''),
+        String(body.essayLiteraryText ?? ''),
         String(body.essayInstructions ?? ''),
         String(body.essayCriteria ?? ''),
         essayMaxScore,
@@ -1046,7 +1215,8 @@ export function createSimulationsRouter(): express.Router {
              total_time_minutes = ?, editing_time_minutes = ?, comprehension_time_minutes = ?, essay_time_minutes = ?,
              editing_instruction = ?, editing_original_text = ?, editing_corrected_text = ?, editing_extra_notes = ?,
              comp_text_title = ?, comp_author_name = ?, comp_main_text = ?,
-             essay_title = ?, essay_prompt = ?, essay_instructions = ?, essay_criteria = ?, essay_max_score = ?,
+             essay_title = ?, essay_prompt = ?, essay_literary_title = ?, essay_literary_author = ?, essay_literary_text = ?,
+             essay_instructions = ?, essay_criteria = ?, essay_max_score = ?,
              updated_at = ?
          WHERE id = ?`
       ).run(
@@ -1067,6 +1237,9 @@ export function createSimulationsRouter(): express.Router {
         String(body.compMainText ?? ''),
         String(body.essayTitle ?? ''),
         String(body.essayPrompt ?? ''),
+        String(body.essayLiteraryTitle ?? ''),
+        String(body.essayLiteraryAuthor ?? ''),
+        String(body.essayLiteraryText ?? ''),
         String(body.essayInstructions ?? ''),
         String(body.essayCriteria ?? ''),
         essayMaxScore,

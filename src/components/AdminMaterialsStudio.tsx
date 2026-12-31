@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import {
-  COMPREHENSION_SKILL_TAGS,
   EDITING_ERROR_TYPES,
   STUDY_STATUS_LABELS,
   STUDY_TYPE_LABELS,
@@ -60,7 +59,6 @@ interface DraftOption {
 interface DraftQuestion {
   key: string;
   prompt: string;
-  skillTag: string;
   explanation: string;
   options: DraftOption[];
 }
@@ -157,7 +155,6 @@ function detailToForm(detail: StudyItemDetail): StudioFormState {
     questions: (detail.questions || []).map((q) => ({
       key: q.id || uid(),
       prompt: q.prompt || '',
-      skillTag: q.skillTag || '',
       explanation: q.explanation || '',
       options: (q.options || []).map((o) => ({
         key: o.id || uid(),
@@ -451,7 +448,6 @@ export function AdminMaterialsStudio({ onDataChanged }: AdminMaterialsStudioProp
       payload.mainText = form.mainText;
       payload.questions = form.questions.map((q) => ({
         prompt: q.prompt,
-        skillTag: q.skillTag,
         explanation: q.explanation,
         options: q.options.map((o) => ({
           label: o.label,
@@ -595,7 +591,6 @@ export function AdminMaterialsStudio({ onDataChanged }: AdminMaterialsStudioProp
         {
           key: uid(),
           prompt: '',
-          skillTag: COMPREHENSION_SKILL_TAGS[0],
           explanation: '',
           options: [
             { key: uid(), label: '', isCorrect: true },
@@ -1588,7 +1583,7 @@ export function AdminMaterialsStudio({ onDataChanged }: AdminMaterialsStudioProp
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div>
                               <input
                                 type="text"
                                 value={q.prompt}
@@ -1601,27 +1596,8 @@ export function AdminMaterialsStudio({ onDataChanged }: AdminMaterialsStudioProp
                                   }))
                                 }
                                 placeholder="კითხვის ფორმულირება..."
-                                className="sm:col-span-2 px-3 py-2 text-sm rounded-lg border border-[#E1E2D7] bg-white outline-none focus:border-[#347653]"
+                                className="w-full px-3 py-2 text-sm rounded-lg border border-[#E1E2D7] bg-white outline-none focus:border-[#347653]"
                               />
-                              <select
-                                value={q.skillTag}
-                                onChange={(e) =>
-                                  updateForm((p) => ({
-                                    ...p,
-                                    questions: p.questions.map((x, i) =>
-                                      i === qIdx ? { ...x, skillTag: e.target.value } : x
-                                    ),
-                                  }))
-                                }
-                                className="px-3 py-2 text-xs rounded-lg border border-[#E1E2D7] bg-white outline-none focus:border-[#347653]"
-                              >
-                                <option value="">უნარი / თემა (არასავალდებულო)</option>
-                                {COMPREHENSION_SKILL_TAGS.map((tag) => (
-                                  <option key={tag} value={tag}>
-                                    {tag}
-                                  </option>
-                                ))}
-                              </select>
                             </div>
 
                             {/* Unlimited Answer Options */}

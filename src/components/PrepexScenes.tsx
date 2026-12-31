@@ -950,10 +950,12 @@ export function MagicalCityAirshipScene() {
 }
 
 /* ========================================================================= */
-/* 6. UNIFIED INNER SECTION FOREST-GREEN BANNER (cohesive across all routes) */
+/* 6. UNIFIED INNER SECTION FOREST-GREEN BANNER OVER PREPEX ARTWORK          */
 /* ========================================================================= */
 
 export type BannerTheme = 'library' | 'practice' | 'exam' | 'profile' | 'about' | 'contact';
+
+const PREPEX_BANNER_COVER_URL = '/assets/aistudio/image_25962b16.png';
 
 export function SectionSceneBanner({
   kicker,
@@ -978,14 +980,28 @@ export function SectionSceneBanner({
   };
 
   return (
-    <section className="relative overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] bg-gradient-to-br from-[#2B6647] via-[#347653] to-[#468E65] px-4 py-6 sm:px-10 sm:py-11 text-white shadow-[0_20px_48px_-26px_rgba(33,76,56,0.45)] border border-[#2C6447]/30">
-      <StarFieldLayer light={false} className="opacity-55" />
+    <section className="relative overflow-hidden rounded-[1.5rem] sm:rounded-[2rem] bg-[#24593E] min-h-[200px] sm:min-h-[280px] lg:min-h-[380px] flex items-center px-5 py-6 sm:px-10 sm:py-10 text-white shadow-[0_20px_48px_-26px_rgba(33,76,56,0.45)] border border-[#2C6447]/30">
+      {/* Full-bleed Prepex illustration matched cleanly to banner proportions */}
+      <img
+        src={PREPEX_BANNER_COVER_URL}
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none"
+        loading="eager"
+      />
+      {/* Directional translucent forest-green wash keeping left text crisp and artwork vividly visible */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#1A4932]/76 via-[#285F43]/56 to-[#337250]/48"
+      />
+
+      <StarFieldLayer light={false} className="opacity-50" />
 
       {/* Soft cream-green botanical horizon silhouette */}
       <svg
         viewBox="0 0 1200 140"
         preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 sm:h-20 w-full opacity-25"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-14 sm:h-16 w-full opacity-15"
         fill="none"
         aria-hidden="true"
       >
@@ -999,13 +1015,15 @@ export function SectionSceneBanner({
         {glyphMap[theme]}
       </span>
 
-      <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+      <div className="relative z-10 w-full flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
         <div className="max-w-2xl space-y-2 sm:space-y-2.5 min-w-0">
           <div className="flex items-start justify-between gap-3 sm:block">
             <div className="space-y-1.5 sm:space-y-2.5 min-w-0">
-              <p className="text-[11px] sm:text-xs font-semibold tracking-[0.16em] text-[#F9E7A8]">{kicker}</p>
+              <p className="text-[11px] sm:text-xs font-semibold tracking-[0.16em] text-[#F9E7A8] drop-shadow-[0_1px_2px_rgba(12,35,24,0.35)]">
+                {kicker}
+              </p>
               <h1
-                className="font-editorial text-[clamp(1.4rem,5.2vw,2.25rem)] font-bold leading-tight text-[#FFFDF7] break-words"
+                className="font-editorial text-[clamp(1.4rem,5.2vw,2.25rem)] font-bold leading-tight text-[#FFFDF7] break-words drop-shadow-[0_1px_4px_rgba(12,35,24,0.3)]"
                 style={{ textWrap: 'balance' }}
               >
                 {title}
@@ -1040,7 +1058,9 @@ export function SectionSceneBanner({
               </div>
             </div>
           </div>
-          <p className="text-[clamp(0.84rem,3vw,1rem)] leading-relaxed text-[#EDF6EE]">{description}</p>
+          <p className="text-[clamp(0.84rem,3vw,1rem)] leading-relaxed text-[#EDF6EE] drop-shadow-[0_1px_2px_rgba(12,35,24,0.25)]">
+            {description}
+          </p>
           {children && <div className="pt-2 sm:pt-3">{children}</div>}
         </div>
 

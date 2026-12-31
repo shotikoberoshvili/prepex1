@@ -68,6 +68,10 @@ export interface UnifiedEditingResult {
   percentage: number;
   rawEarned: number;
   totalPenalty: number;
+  totalErrors: number;
+  fixedCount: number;
+  wrongCount: number;
+  missedCount: number;
   integrityOk: boolean;
   integrityNote: string;
   categoryScores: EditingCategoryScoreResult[];
@@ -178,6 +182,14 @@ export function runSafeUnifiedMigrations(): void {
   ensureColumn('sim_attempts', 'total_score', 'REAL');
   ensureColumn('sim_attempts', 'total_max_score', 'REAL NOT NULL DEFAULT 60');
   ensureColumn('sim_attempts', 'source_item_id', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('sim_attempts', 'started_at', 'TEXT');
+  ensureColumn('sim_attempts', 'expires_at', 'TEXT');
+  ensureColumn('sim_attempts', 'total_time_limit_sec', 'INTEGER NOT NULL DEFAULT 0');
+
+  // Optional dedicated literary text for Part III (ტექსტის მიხედვით თემის დაწერა)
+  ensureColumn('exam_simulations', 'essay_literary_title', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('exam_simulations', 'essay_literary_author', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('exam_simulations', 'essay_literary_text', "TEXT NOT NULL DEFAULT ''");
 
   // Align legacy default essay_max_score 34 -> 32 WITHOUT losing any attempt or text
   db.prepare('UPDATE exam_simulations SET essay_max_score = 32 WHERE essay_max_score = 34').run();
@@ -583,10 +595,20 @@ export function gradeEditingFullText(params: {
 
   const rawEarned = Math.round((buckets.grammar.earnedPoints + buckets.style.earnedPoints + buckets.punctuation.earnedPoints) * 10) / 10;
   const totalPenalty = Math.round((buckets.grammar.penaltyPoints + buckets.style.penaltyPoints + buckets.punctuation.penaltyPoints) * 10) / 10;
-  const sumCategoryScores = categoryScores.reduce((s, c) => s + c.score, 0);
   const effectiveTotalMax = categoryScores.reduce((s, c) => s + c.maxScore, 0) || maxScoreCap;
-  const score = Math.max(0, Math.min(maxScoreCap, Math.round(sumCategoryScores * 10) / 10));
-  const percentage = effectiveTotalMax > 0 ? Math.round((score / effectiveTotalMax) * 100) : 0;
+  // Apply penalties globally (rawEarned - totalPenalty) so cross-category wrong edits
+  // are never silently hidden by per-category zero clamping.
+  const score = Math.max(
+    0,
+    Math.min(maxScoreCap, effectiveTotalMax, Math.round((rawEarned - totalPenalty) * 10) / 10)
+  );
+  const effectiveDisplayMax = Math.min(maxScoreCap, effectiveTotalMax);
+  const percentage = effectiveDisplayMax > 0 ? Math.round((score / effectiveDisplayMax) * 100) : 0;
+
+  const fixedCount = fixedErrors.length;
+  const wrongCount = wrongFixes.length + unnecessaryEdits.length;
+  const missedCount = missedErrors.length;
+  const totalErrors = fixedErrors.length + wrongFixes.length + missedErrors.length;
 
   const weakMap = new Map<string, number>();
   for (const e of [...missedErrors, ...wrongFixes]) {
@@ -600,10 +622,14 @@ export function gradeEditingFullText(params: {
 
   return {
     score,
-    maxScore: effectiveTotalMax,
+    maxScore: effectiveDisplayMax,
     percentage,
     rawEarned,
     totalPenalty,
+    totalErrors,
+    fixedCount,
+    wrongCount,
+    missedCount,
     integrityOk,
     integrityNote,
     categoryScores,

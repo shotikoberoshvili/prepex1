@@ -32,18 +32,6 @@ export function getGeorgianOptionLetter(index: number): string {
   return GEORGIAN_OPTION_LETTERS[index] ?? String(index + 1);
 }
 
-export const COMPREHENSION_SKILL_TAGS = [
-  'მთავარი სათქმელი',
-  'ტექსტის იდეა',
-  'ავტორის პოზიცია',
-  'პერსონაჟები',
-  'მხატვრული ხერხები',
-  'სიმბოლური მეტყველება',
-  'ინტერპრეტაცია',
-  'დასკვნა',
-  'შინაარსობრივი ანალიზი',
-] as const;
-
 export const EDITING_ERROR_TYPES = [
   'პუნქტუაციური',
   'ორთოგრაფიული',
@@ -106,7 +94,7 @@ export interface ComprehensionOptionItem {
 export interface ComprehensionQuestionItem {
   id: string;
   prompt: string;
-  skillTag: string;
+  skillTag?: string;
   explanation?: string;
   sourceExcerpt?: string;
   sortOrder: number;
@@ -165,6 +153,10 @@ export interface EditingCheckResult {
   percentage?: number;
   rawEarned?: number;
   totalPenalty?: number;
+  totalErrors?: number;
+  fixedCount?: number;
+  wrongCount?: number;
+  missedCount?: number;
   integrityOk?: boolean;
   integrityNote?: string;
   categoryScores?: EditingCheckCategoryScore[];
@@ -181,7 +173,7 @@ export interface EditingCheckResult {
 export interface ComprehensionQuestionResult {
   questionId: string;
   prompt: string;
-  skillTag: string;
+  skillTag?: string;
   points?: number;
   earnedPoints?: number;
   isCorrect: boolean;

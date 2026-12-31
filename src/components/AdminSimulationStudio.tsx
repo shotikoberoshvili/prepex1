@@ -103,6 +103,9 @@ interface SimFormState {
   compQuestions: DraftQuestion[];
   essayTitle: string;
   essayPrompt: string;
+  essayLiteraryTitle: string;
+  essayLiteraryAuthor: string;
+  essayLiteraryText: string;
   essayInstructions: string;
   essayCriteria: string;
   essayMaxScore: number;
@@ -137,6 +140,9 @@ function createEmptySim(): SimFormState {
     compQuestions: [],
     essayTitle: '',
     essayPrompt: '',
+    essayLiteraryTitle: '',
+    essayLiteraryAuthor: '',
+    essayLiteraryText: '',
     essayInstructions: '',
     essayCriteria: '',
     essayMaxScore: 32,
@@ -187,6 +193,9 @@ function detailToForm(d: SimulationDetail): SimFormState {
     })),
     essayTitle: d.essayTitle || '',
     essayPrompt: d.essayPrompt || '',
+    essayLiteraryTitle: d.essayLiteraryTitle || '',
+    essayLiteraryAuthor: d.essayLiteraryAuthor || '',
+    essayLiteraryText: d.essayLiteraryText || '',
     essayInstructions: d.essayInstructions || '',
     essayCriteria: d.essayCriteria || '',
     essayMaxScore: Number(d.essayMaxScore ?? 32) || 32,
@@ -477,6 +486,9 @@ export function AdminSimulationStudio({
       })),
       essayTitle: form.essayTitle,
       essayPrompt: form.essayPrompt,
+      essayLiteraryTitle: form.essayLiteraryTitle,
+      essayLiteraryAuthor: form.essayLiteraryAuthor,
+      essayLiteraryText: form.essayLiteraryText,
       essayInstructions: form.essayInstructions,
       essayCriteria: form.essayCriteria,
       essayMaxScore: form.essayMaxScore,
@@ -860,20 +872,35 @@ export function AdminSimulationStudio({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm pt-2 border-t border-[#ECEEE6]">
-                <div className="rounded-xl bg-[#F5F9F5] p-3.5">
-                  <div className="text-xs text-[#6E7A70]">II ნაწილი — ტექსტის გააზრება</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm pt-2 border-t border-[#ECEEE6]">
+                <div className="rounded-xl bg-[#FCF7EB] border border-[#E6D1A8] p-3.5">
+                  <div className="text-xs text-[#8A5A16]">I. რედაქტირება</div>
                   <div className="font-bold text-[#214C38] tabular-nums mt-0.5">
-                    {activeAttempt.stage2Score} / {activeAttempt.stage2MaxScore} ქულა (
+                    {activeAttempt.stage1Result?.score ?? activeAttempt.stage1Score ?? 0} /{' '}
+                    {activeAttempt.stage1Result?.maxScore ?? activeAttempt.stage1MaxScore ?? 16} ქ.
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#F5F9F5] border border-[#C3DEC5] p-3.5">
+                  <div className="text-xs text-[#347653]">II. ტექსტის გააზრება</div>
+                  <div className="font-bold text-[#214C38] tabular-nums mt-0.5">
+                    {activeAttempt.stage2Score} / {activeAttempt.stage2MaxScore} ქ. (
                     {activeAttempt.stage2Percentage}%)
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#EFF7F6] p-3.5">
-                  <div className="text-xs text-[#6E7A70]">III ნაწილი — თემის ქულა</div>
+                <div className="rounded-xl bg-[#EFF7F6] border border-[#BDD9D4] p-3.5">
+                  <div className="text-xs text-[#1F564F]">III. თემის ქულა</div>
                   <div className="font-bold text-[#1F564F] tabular-nums mt-0.5">
                     {activeAttempt.essayScore !== null
-                      ? `${activeAttempt.essayScore} / ${activeAttempt.essayMaxScore} ქულა`
+                      ? `${activeAttempt.essayScore} / ${activeAttempt.essayMaxScore} ქ.`
                       : `შესაფასებელია (მაქს. ${activeAttempt.essayMaxScore})`}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#EAF5EF] border border-[#9AD0B3] p-3.5">
+                  <div className="text-xs text-[#1D4632]">საერთო შედეგი</div>
+                  <div className="font-bold text-[#1D4632] tabular-nums mt-0.5">
+                    {activeAttempt.status === 'graded' && activeAttempt.essayScore !== null
+                      ? `${activeAttempt.totalScore} / ${activeAttempt.totalMaxScore} ქ.`
+                      : 'თემის შეფასებას ელოდება'}
                   </div>
                 </div>
               </div>
@@ -1020,8 +1047,10 @@ export function AdminSimulationStudio({
                   <tr className="bg-[#F7F5EC] border-b border-[#E1E2D7] text-xs text-[#4A574D]">
                     <th className="py-3 px-4 font-semibold">მოსწავლე</th>
                     <th className="py-3 px-4 font-semibold">სიმულაცია</th>
+                    <th className="py-3 px-4 font-semibold">I. რედ.</th>
                     <th className="py-3 px-4 font-semibold">II. გააზრება</th>
                     <th className="py-3 px-4 font-semibold">III. თემა</th>
+                    <th className="py-3 px-4 font-semibold">სულ</th>
                     <th className="py-3 px-4 font-semibold">სტატუსი</th>
                     <th className="py-3 px-4 font-semibold">თარიღი</th>
                     <th className="py-3 px-4 font-semibold text-right">მოქმედება</th>
@@ -1030,7 +1059,7 @@ export function AdminSimulationStudio({
                 <tbody>
                   {filteredAttempts.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-10 px-4 text-center text-sm text-[#778278]">
+                      <td colSpan={9} className="py-10 px-4 text-center text-sm text-[#778278]">
                         ჩაბარებული ნაშრომები ჯერ არ არის.
                       </td>
                     </tr>
@@ -1043,12 +1072,20 @@ export function AdminSimulationStudio({
                         </td>
                         <td className="py-3 px-4 text-xs text-[#2F3B31]">{a.simulationTitle}</td>
                         <td className="py-3 px-4 text-xs tabular-nums">
+                          {a.stage1Score ?? 0} / {a.stage1MaxScore ?? 16}
+                        </td>
+                        <td className="py-3 px-4 text-xs tabular-nums">
                           {a.stage2Score} / {a.stage2MaxScore}
                         </td>
                         <td className="py-3 px-4 text-xs tabular-nums">
                           {a.essayScore !== null
                             ? `${a.essayScore} / ${a.essayMaxScore}`
                             : `— / ${a.essayMaxScore}`}
+                        </td>
+                        <td className="py-3 px-4 text-xs font-semibold tabular-nums text-[#214C38]">
+                          {a.isFinalTotal
+                            ? `${a.totalScore} / ${a.totalMaxScore}`
+                            : 'მოლოდინში'}
                         </td>
                         <td className="py-3 px-4">
                           <span
@@ -1176,6 +1213,19 @@ export function AdminSimulationStudio({
               </div>
             ) : (
               <div className="space-y-4">
+                {/* Shared hidden file input for simulation card & reading cover */}
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handlePickCover(f);
+                    e.target.value = '';
+                  }}
+                />
+
                 {/* Header & 4-Tab Section Bar */}
                 <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1192,9 +1242,9 @@ export function AdminSimulationStudio({
                   <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-[#EEF4EC]">
                     {[
                       { id: 'general', label: 'ზოგადი და დრო', icon: ClipboardCheck },
-                      { id: 'editing', label: `I. რედაქტირება (${form.editingErrors.length})`, icon: FileEdit },
-                      { id: 'comprehension', label: `II. გააზრება (${form.compQuestions.length})`, icon: BookOpenCheck },
-                      { id: 'essay', label: 'III. თემა', icon: PenLine },
+                      { id: 'editing', label: `1. რედაქტირება (${form.editingErrors.length})`, icon: FileEdit },
+                      { id: 'comprehension', label: `2. პუბლიცისტური გააზრება (${form.compQuestions.length})`, icon: BookOpenCheck },
+                      { id: 'essay', label: '3. თემის დაწერა', icon: PenLine },
                     ].map(({ id, label, icon: Icon }) => (
                       <button
                         key={id}
@@ -1311,8 +1361,8 @@ export function AdminSimulationStudio({
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-[#4A574D] mb-1">
-                          საერთო დრო (წთ.)
+                        <label className="block text-[11px] font-semibold text-[#214C38] mb-1">
+                          საერთო ტაიმერი (წთ.)
                         </label>
                         <input
                           type="number"
@@ -1325,8 +1375,53 @@ export function AdminSimulationStudio({
                               totalTimeMinutes: Number(e.target.value) || 0,
                             }))
                           }
-                          className="w-full px-3 py-2 text-sm rounded-xl border border-[#E1E2D7] tabular-nums"
+                          className="w-full px-3 py-2 text-sm rounded-xl border border-[#347653]/50 bg-[#F4F8F2] tabular-nums font-semibold text-[#214C38]"
                         />
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#5F6C62]">
+                      „საერთო ტაიმერი“ განსაზღვრავს სამივე ეტაპის ერთიან უკუთვლას, რომელიც გვერდის განახლებისას არ ნულდება.
+                    </p>
+
+                    <div className="pt-3 border-t border-[#ECEEE6] space-y-2">
+                      <label className="block text-xs font-medium text-[#4A574D]">
+                        სიმულაციის ბარათის ქავერ-ფოტო
+                      </label>
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                        <div className="w-full sm:w-48 aspect-[16/10] rounded-xl overflow-hidden border border-[#E1E2D7] bg-[#F4F5EF] flex items-center justify-center shrink-0">
+                          {coverPreview ? (
+                            <img
+                              src={coverPreview}
+                              alt="ქავერი"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImagePlus size={22} className="text-[#9AA49A]" />
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={uploadingCover}
+                            onClick={() => coverInputRef.current?.click()}
+                            className="py-2 px-3.5 rounded-xl bg-[#EEF4EC] hover:bg-[#E1ECE0] text-xs font-medium text-[#214C38]"
+                          >
+                            {uploadingCover
+                              ? 'იტვირთება...'
+                              : coverPreview
+                                ? 'ფოტოს შეცვლა'
+                                : 'ქავერის ატვირთვა'}
+                          </button>
+                          {coverPreview && (
+                            <button
+                              type="button"
+                              onClick={handleDeleteCover}
+                              className="py-2 px-3.5 rounded-xl bg-[#FCEFEE] hover:bg-[#F6DCDA] text-xs font-medium text-[#992F2B]"
+                            >
+                              წაშლა
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1643,17 +1738,6 @@ export function AdminSimulationStudio({
                               <ImagePlus size={20} className="text-[#9AA49A]" />
                             )}
                           </div>
-                          <input
-                            ref={coverInputRef}
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) handlePickCover(f);
-                              e.target.value = '';
-                            }}
-                          />
                           <div className="flex gap-1.5">
                             <button
                               type="button"
@@ -2004,6 +2088,54 @@ export function AdminSimulationStudio({
                             }))
                           }
                           className="w-full px-3 py-2 text-sm rounded-xl border border-[#E1E2D7] tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[#D4E7E4] bg-[#F4F9F8] p-4 space-y-3">
+                      <div className="text-xs font-semibold text-[#1F564F]">
+                        მხატვრული ტექსტი (3. ტექსტის მიხედვით თემის დაწერა)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-[#4A574D] mb-1">
+                            ტექსტის სათაური (არასავალდებულო)
+                          </label>
+                          <input
+                            type="text"
+                            value={form.essayLiteraryTitle}
+                            onChange={(e) =>
+                              updateForm((p) => ({ ...p, essayLiteraryTitle: e.target.value }))
+                            }
+                            className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E1E2D7] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-[#4A574D] mb-1">
+                            ავტორი (არასავალდებულო)
+                          </label>
+                          <input
+                            type="text"
+                            value={form.essayLiteraryAuthor}
+                            onChange={(e) =>
+                              updateForm((p) => ({ ...p, essayLiteraryAuthor: e.target.value }))
+                            }
+                            className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E1E2D7] bg-white"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#4A574D] mb-1">
+                          მხატვრული ტექსტი
+                        </label>
+                        <textarea
+                          rows={8}
+                          value={form.essayLiteraryText}
+                          onChange={(e) =>
+                            updateForm((p) => ({ ...p, essayLiteraryText: e.target.value }))
+                          }
+                          placeholder="ჩასვი მხატვრული ტექსტი, რომლის მიხედვითაც მოსწავლემ უნდა დაწეროს თემა..."
+                          className="w-full p-3 text-sm rounded-xl border border-[#E1E2D7] bg-white"
                         />
                       </div>
                     </div>

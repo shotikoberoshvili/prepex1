@@ -1582,6 +1582,10 @@ export function createCurriculumRouter(): express.Router {
       percentage: unified.percentage,
       rawEarned: unified.rawEarned,
       totalPenalty: unified.totalPenalty,
+      totalErrors: unified.totalErrors,
+      fixedCount: unified.fixedCount,
+      wrongCount: unified.wrongCount,
+      missedCount: unified.missedCount,
       integrityOk: unified.integrityOk,
       integrityNote: unified.integrityNote,
       categoryScores: unified.categoryScores,
@@ -1594,7 +1598,7 @@ export function createCurriculumRouter(): express.Router {
       correctedText: unified.correctedText,
       weakTopics: unified.weakTopics,
       schemeNote:
-        'სწორი შესწორება: +ქულა · არასწორი ან ზედმეტი ცვლილება: −1 ქულა (გაორმაგების გარეშე) · გამოტოვებული შეცდომა: 0 ქულა · კატეგორიის მინიმუმი: 0.',
+        'სწორი შესწორება: +1 ქულა · არასწორი ან ზედმეტი ცვლილება: −1 ქულა (ერთი შეცდომა ფასდება ერთხელ) · გამორჩენილი შეცდომა: 0 ქულა (დამატებითი მინუსის გარეშე).',
     };
 
     let attemptId: string | null = null;

@@ -24,6 +24,7 @@ import type {
   CurriculumTrack,
 } from '../types/curriculum';
 import type { AuthUser } from '../types/prepex';
+import { NationalExamCriteriaSection } from './NationalExamCriteriaSection';
 
 type ZoneTab = 'theory' | 'examples';
 
@@ -176,20 +177,22 @@ export function LearningCenterView({
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* 2027 60-Point Overview Hero Card */}
+      {/* Official NAEC-aligned Exam Criteria & Rules */}
+      <NationalExamCriteriaSection />
+
+      {/* 2027 60-Point Interactive Curriculum Lessons (preserved) */}
       <section className="paper-card rounded-3xl border border-[#DCE5DC] bg-[#FFFDF7] p-6 sm:p-8 shadow-sm space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-[#DCECE0] px-3.5 py-1 text-xs font-bold text-[#214C38]">
               <Award className="h-3.5 w-3.5" />
-              2027 წლის ეროვნული გამოცდის ფორმატი
+              ინტერაქტიული თეორია და მაგალითები
             </div>
-            <h1 className="mt-3 font-editorial text-3xl sm:text-4xl font-bold leading-tight text-[#1D3528]">
-              ქართული ენა და ლიტერატურა — სასწავლო ცენტრი
-            </h1>
-            <p className="mt-2 text-[15.5px] leading-relaxed text-[#4C5E53]">
-              სამივე საგამოცდო მიმართულების სრული სისტემა: თეორიული გაკვეთილები, ძლიერი და სუსტი
-              მაგალითები, სრულფასოვანი პრაქტიკული სავარჯიშოები და პერსონალური პროგრესის ანალიზი.
+            <h2 className="mt-3 font-editorial text-2xl sm:text-3xl font-bold leading-tight text-[#1D3528]">
+              საგამოცდო გაკვეთილები მიმართულებების მიხედვით
+            </h2>
+            <p className="mt-2 text-[15px] leading-relaxed text-[#4C5E53]">
+              თეორიული გაკვეთილები, ძლიერი და სუსტი მაგალითები და მინი-შეკითხვები სამივე საგამოცდო მიმართულებისთვის.
             </p>
           </div>
 

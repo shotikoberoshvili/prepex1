@@ -116,6 +116,33 @@ export interface SimCompQuestion {
   options: SimCompOption[];
 }
 
+export interface SimInProgressSummary {
+  attemptId: string;
+  currentStage: 1 | 2 | 3;
+  startedAt: string;
+  expiresAt: string | null;
+  totalTimeLimitSec: number;
+  remainingSec: number | null;
+  updatedAt: string;
+}
+
+export interface SimAttemptSession {
+  id: string;
+  currentStage: 1 | 2 | 3;
+  startedAt: string;
+  expiresAt: string | null;
+  totalTimeLimitSec: number;
+  remainingSec: number | null;
+  serverNow: string;
+  stage1Text: string;
+  stage1TimeSec: number;
+  stage2Answers: Record<string, string[]>;
+  stage2TimeSec: number;
+  stage3EssayText: string;
+  stage3TimeSec: number;
+  stage3SavedAt: string | null;
+}
+
 export interface SimulationSummary {
   id: string;
   title: string;
@@ -131,6 +158,7 @@ export interface SimulationSummary {
   compMaxScore: number;
   essayMaxScore: number;
   attemptCount?: number;
+  inProgress?: SimInProgressSummary | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -151,6 +179,9 @@ export interface SimulationDetail extends SimulationSummary {
   // Part III: Essay
   essayTitle: string;
   essayPrompt: string;
+  essayLiteraryTitle?: string;
+  essayLiteraryAuthor?: string;
+  essayLiteraryText?: string;
   essayInstructions: string;
   essayCriteria: string;
   essayMaxScore: number;
@@ -226,6 +257,9 @@ export interface SimAttemptResult {
   // Stage 3
   essayTitle: string;
   essayPrompt: string;
+  essayLiteraryTitle?: string;
+  essayLiteraryAuthor?: string;
+  essayLiteraryText?: string;
   essayInstructions: string;
   essayCriteria: string;
   essayMaxScore: number;

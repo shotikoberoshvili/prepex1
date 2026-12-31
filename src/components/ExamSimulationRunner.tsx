@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -8,18 +8,19 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
   FileEdit,
   Lock,
   PenLine,
+  Play,
   RotateCcw,
   Save,
   XCircle,
 } from 'lucide-react';
-import { apiRequest, formatDuration, formatGeorgianDate } from '../lib/api';
-import { SIM_ATTEMPT_STATUS_LABELS } from '../types/simulations';
+import { apiRequest, formatGeorgianDate } from '../lib/api';
 import type {
   SimAttemptResult,
-  SimAttemptSummary,
+  SimAttemptSession,
   SimulationDetail,
   SimulationSummary,
 } from '../types/simulations';
@@ -34,10 +35,57 @@ interface ExamSimulationRunnerProps {
   onOpenAuth: () => void;
 }
 
+const ACTIVE_SIM_STORAGE_KEY = 'prepex_active_sim_id';
+
 function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
+}
+
+function formatClock(totalSeconds: number): string {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const rem = sec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hrs > 0) return `${hrs}:${pad(mins)}:${pad(rem)}`;
+  return `${pad(mins)}:${pad(rem)}`;
+}
+
+function getActiveSimFromUrlOrStorage(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('sim');
+    if (fromUrl) return fromUrl;
+    return window.sessionStorage.getItem(ACTIVE_SIM_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setActiveSimUrlAndStorage(simId: string | null) {
+  try {
+    const url = new URL(window.location.href);
+    if (simId) {
+      url.searchParams.set('sim', simId);
+      window.sessionStorage.setItem(ACTIVE_SIM_STORAGE_KEY, simId);
+    } else {
+      url.searchParams.delete('sim');
+      window.sessionStorage.removeItem(ACTIVE_SIM_STORAGE_KEY);
+    }
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // ignore storage/history restrictions
+  }
+}
+
+function qIdxKey(simId: string) {
+  return `prepex_sim_qidx_${simId}`;
+}
+
+function guestDraftKey(simId: string) {
+  return `prepex_sim_guest_${simId}`;
 }
 
 export function ExamSimulationRunner({
@@ -46,7 +94,6 @@ export function ExamSimulationRunner({
   onOpenAuth,
 }: ExamSimulationRunnerProps) {
   const [simulations, setSimulations] = useState<SimulationSummary[]>([]);
-  const [myAttempts, setMyAttempts] = useState<SimAttemptSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stageNotice, setStageNotice] = useState<string | null>(null);
@@ -55,6 +102,7 @@ export function ExamSimulationRunner({
   const [started, setStarted] = useState(false);
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [stage, setStage] = useState<1 | 2 | 3>(1);
+  const [activeQuestionIdx, setActiveQuestionIdx] = useState(0);
 
   // Stage inputs
   const [stage1Text, setStage1Text] = useState('');
@@ -62,8 +110,11 @@ export function ExamSimulationRunner({
   const [stage3EssayText, setStage3EssayText] = useState('');
   const [savedDraftAt, setSavedDraftAt] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [autoSaveDirty, setAutoSaveDirty] = useState(false);
 
-  // Timers (seconds spent per stage)
+  // Shared server-authoritative countdown timer
+  const [deadlineMs, setDeadlineMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [stage1Sec, setStage1Sec] = useState(0);
   const [stage2Sec, setStage2Sec] = useState(0);
   const [stage3Sec, setStage3Sec] = useState(0);
@@ -72,48 +123,236 @@ export function ExamSimulationRunner({
   const [result, setResult] = useState<SimAttemptResult | null>(null);
   const [resultTab, setResultTab] = useState<'editing' | 'comprehension' | 'essay'>('editing');
 
-  const autoAdvanceLock = useRef(false);
+  const autoSubmitLock = useRef(false);
+  const didTryAutoResume = useRef(false);
+  const latestStateRef = useRef({
+    activeSim: null as SimulationDetail | null,
+    started: false,
+    attemptId: null as string | null,
+    stage: 1 as 1 | 2 | 3,
+    stage1Text: '',
+    stage2Answers: {} as Record<string, string[]>,
+    stage3EssayText: '',
+    stage1Sec: 0,
+    stage2Sec: 0,
+    stage3Sec: 0,
+    deadlineMs: null as number | null,
+  });
 
-  async function loadOverview() {
+  useEffect(() => {
+    latestStateRef.current = {
+      activeSim,
+      started,
+      attemptId,
+      stage,
+      stage1Text,
+      stage2Answers,
+      stage3EssayText,
+      stage1Sec,
+      stage2Sec,
+      stage3Sec,
+      deadlineMs,
+    };
+  }, [
+    activeSim,
+    started,
+    attemptId,
+    stage,
+    stage1Text,
+    stage2Answers,
+    stage3EssayText,
+    stage1Sec,
+    stage2Sec,
+    stage3Sec,
+    deadlineMs,
+  ]);
+
+  const loadOverview = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await apiRequest<{ simulations: SimulationSummary[] }>('/api/simulations');
       setSimulations(res.simulations);
-      if (user) {
-        const myRes = await apiRequest<{ attempts: SimAttemptSummary[] }>(
-          '/api/simulations/my-attempts'
-        );
-        setMyAttempts(myRes.attempts);
-      } else {
-        setMyAttempts([]);
-      }
+      return res.simulations;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'სიმულაციების ჩატვირთვა ვერ მოხერხდა.');
+      return [];
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
+  const resumeSimulationFromSession = useCallback(
+    async (sim: SimulationDetail) => {
+      if (user) {
+        const res = await apiRequest<{ attempt: SimAttemptSession }>(
+          `/api/simulations/${sim.id}/start`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ forceNew: false }),
+          }
+        );
+        const a = res.attempt;
+        setAttemptId(a.id);
+        setStage(a.currentStage);
+        setStage1Text(a.stage1Text ?? '');
+        setStage2Answers(a.stage2Answers || {});
+        setStage3EssayText(a.stage3EssayText || '');
+        setStage1Sec(a.stage1TimeSec || 0);
+        setStage2Sec(a.stage2TimeSec || 0);
+        setStage3Sec(a.stage3TimeSec || 0);
+        setSavedDraftAt(a.stage3SavedAt || null);
+        if (typeof a.remainingSec === 'number') {
+          setDeadlineMs(Date.now() + a.remainingSec * 1000);
+        } else if (sim.totalTimeMinutes > 0) {
+          setDeadlineMs(Date.now() + sim.totalTimeMinutes * 60 * 1000);
+        } else {
+          setDeadlineMs(null);
+        }
+        try {
+          const savedIdx = Number(window.sessionStorage.getItem(qIdxKey(sim.id)) || 0);
+          if (Number.isFinite(savedIdx) && savedIdx >= 0 && savedIdx < sim.compQuestions.length) {
+            setActiveQuestionIdx(savedIdx);
+          } else {
+            setActiveQuestionIdx(0);
+          }
+        } catch {
+          setActiveQuestionIdx(0);
+        }
+        setNowMs(Date.now());
+        setStarted(true);
+        setActiveSimUrlAndStorage(sim.id);
+        if (a.currentStage > 1 || (a.stage1Text && a.stage1Text.trim().length > 0)) {
+          setStageNotice(`გაგრძელდა შენახული სიმულაცია — ${a.currentStage}-ლი ეტაპიდან.`);
+          window.setTimeout(() => setStageNotice(null), 4000);
+        }
+      } else {
+        try {
+          const raw = window.sessionStorage.getItem(guestDraftKey(sim.id));
+          if (raw) {
+            const parsed = JSON.parse(raw) as {
+              stage?: 1 | 2 | 3;
+              stage1Text?: string;
+              stage2Answers?: Record<string, string[]>;
+              stage3EssayText?: string;
+              stage1Sec?: number;
+              stage2Sec?: number;
+              stage3Sec?: number;
+              deadlineMs?: number | null;
+              activeQuestionIdx?: number;
+            };
+            setAttemptId(null);
+            setStage(parsed.stage || 1);
+            setStage1Text(parsed.stage1Text || '');
+            setStage2Answers(parsed.stage2Answers || {});
+            setStage3EssayText(parsed.stage3EssayText || '');
+            setStage1Sec(parsed.stage1Sec || 0);
+            setStage2Sec(parsed.stage2Sec || 0);
+            setStage3Sec(parsed.stage3Sec || 0);
+            setActiveQuestionIdx(parsed.activeQuestionIdx || 0);
+            setDeadlineMs(
+              typeof parsed.deadlineMs === 'number'
+                ? parsed.deadlineMs
+                : sim.totalTimeMinutes > 0
+                  ? Date.now() + sim.totalTimeMinutes * 60 * 1000
+                  : null
+            );
+            setNowMs(Date.now());
+            setStarted(true);
+            setActiveSimUrlAndStorage(sim.id);
+            return;
+          }
+        } catch {
+          // ignore
+        }
+        setStarted(false);
+      }
+    },
+    [user]
+  );
 
   useEffect(() => {
-    loadOverview();
-  }, [user?.id]);
+    let cancelled = false;
+    (async () => {
+      const list = await loadOverview();
+      if (cancelled || didTryAutoResume.current) return;
+      didTryAutoResume.current = true;
 
-  // Warn user before leaving an active simulation
-  useEffect(() => {
-    if (!started || result) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
+      const targetId = getActiveSimFromUrlOrStorage();
+      if (!targetId) return;
+      const match = list.find((s) => s.id === targetId);
+      if (!match) {
+        setActiveSimUrlAndStorage(null);
+        return;
+      }
+      try {
+        const res = await apiRequest<{ simulation: SimulationDetail }>(`/api/simulations/${targetId}`);
+        if (cancelled) return;
+        setActiveSim(res.simulation);
+        if (match.inProgress || !user) {
+          await resumeSimulationFromSession(res.simulation);
+        }
+      } catch {
+        setActiveSimUrlAndStorage(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
     };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [started, result]);
+  }, [loadOverview, resumeSimulationFromSession, user]);
 
-  // Timer tick per active stage
+  // Keep guest drafts in sessionStorage so refresh doesn't lose progress
+  useEffect(() => {
+    if (!activeSim || !started || result || user) return;
+    try {
+      window.sessionStorage.setItem(
+        guestDraftKey(activeSim.id),
+        JSON.stringify({
+          stage,
+          stage1Text,
+          stage2Answers,
+          stage3EssayText,
+          stage1Sec,
+          stage2Sec,
+          stage3Sec,
+          deadlineMs,
+          activeQuestionIdx,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [
+    activeSim,
+    started,
+    result,
+    user,
+    stage,
+    stage1Text,
+    stage2Answers,
+    stage3EssayText,
+    stage1Sec,
+    stage2Sec,
+    stage3Sec,
+    deadlineMs,
+    activeQuestionIdx,
+  ]);
+
+  // Save current comprehension question index on change
+  useEffect(() => {
+    if (!activeSim || !started || stage !== 2) return;
+    try {
+      window.sessionStorage.setItem(qIdxKey(activeSim.id), String(activeQuestionIdx));
+    } catch {
+      // ignore
+    }
+  }, [activeSim, started, stage, activeQuestionIdx]);
+
+  // 1-second clock tick for shared countdown timer + per-stage elapsed tracking
   useEffect(() => {
     if (!activeSim || !started || result) return;
     const id = window.setInterval(() => {
+      setNowMs(Date.now());
       if (stage === 1) setStage1Sec((s) => s + 1);
       else if (stage === 2) setStage2Sec((s) => s + 1);
       else setStage3Sec((s) => s + 1);
@@ -121,63 +360,185 @@ export function ExamSimulationRunner({
     return () => window.clearInterval(id);
   }, [activeSim, started, result, stage]);
 
-  // Per-stage timer expiration & auto-advance
+  const totalRemainSec = useMemo(() => {
+    if (deadlineMs === null) return null;
+    return Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000));
+  }, [deadlineMs, nowMs]);
+
+  const saveDraftToServer = useCallback(
+    async (showFeedback = false) => {
+      const snap = latestStateRef.current;
+      if (!snap.activeSim || !user || !snap.attemptId || !snap.started) return;
+      if (showFeedback) setSavingDraft(true);
+      try {
+        const res = await apiRequest<{
+          savedAt: string;
+          remainingSec?: number | null;
+          expired?: boolean;
+        }>(`/api/simulations/${snap.activeSim.id}/save-stage`, {
+          method: 'POST',
+          body: JSON.stringify({
+            attemptId: snap.attemptId,
+            stage1Text: snap.stage1Text,
+            stage1TimeSec: snap.stage1Sec,
+            stage2Answers: snap.stage2Answers,
+            stage2TimeSec: snap.stage2Sec,
+            stage3EssayText: snap.stage3EssayText,
+            stage3TimeSec: snap.stage3Sec,
+          }),
+        });
+        setSavedDraftAt(res.savedAt);
+        setAutoSaveDirty(false);
+        if (typeof res.remainingSec === 'number') {
+          setDeadlineMs(Date.now() + res.remainingSec * 1000);
+        }
+        if (showFeedback) {
+          setStageNotice('ნაშრომის მონახაზი შენახულია.');
+          window.setTimeout(() => setStageNotice(null), 3000);
+        }
+      } catch (err) {
+        if (showFeedback) {
+          setError(err instanceof Error ? err.message : 'შენახვა ვერ მოხერხდა.');
+        }
+      } finally {
+        if (showFeedback) setSavingDraft(false);
+      }
+    },
+    [user]
+  );
+
+  // Debounced auto-save when answers/text change so refresh never loses work
   useEffect(() => {
-    if (!activeSim || !started || result || autoAdvanceLock.current) return;
+    if (!started || result || !user || !attemptId || !autoSaveDirty) return;
+    const t = window.setTimeout(() => {
+      saveDraftToServer(false);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [started, result, user, attemptId, autoSaveDirty, stage1Text, stage2Answers, stage3EssayText, saveDraftToServer]);
 
-    const totalLimitSec = activeSim.totalTimeMinutes > 0 ? activeSim.totalTimeMinutes * 60 : 0;
-    const totalElapsed = stage1Sec + stage2Sec + stage3Sec;
+  // Best-effort save on tab hide / page refresh
+  useEffect(() => {
+    if (!started || result || !user || !attemptId) return;
+    const onUnload = () => {
+      const snap = latestStateRef.current;
+      if (!snap.activeSim || !snap.attemptId) return;
+      const payload = JSON.stringify({
+        attemptId: snap.attemptId,
+        stage1Text: snap.stage1Text,
+        stage1TimeSec: snap.stage1Sec,
+        stage2Answers: snap.stage2Answers,
+        stage2TimeSec: snap.stage2Sec,
+        stage3EssayText: snap.stage3EssayText,
+        stage3TimeSec: snap.stage3Sec,
+      });
+      try {
+        fetch(`/api/simulations/${snap.activeSim.id}/save-stage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+          keepalive: true,
+          credentials: 'same-origin',
+        });
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pagehide', onUnload);
+    return () => window.removeEventListener('pagehide', onUnload);
+  }, [started, result, user, attemptId]);
 
-    if (totalLimitSec > 0 && totalElapsed >= totalLimitSec) {
-      autoAdvanceLock.current = true;
+  const handleFinalSubmit = useCallback(
+    async (skipConfirm = false) => {
+      const snap = latestStateRef.current;
+      if (!snap.activeSim || submitting) return;
+      if (!skipConfirm) {
+        const ok = window.confirm(
+          'დარწმუნებული ხარ, რომ გსურს ნაშრომის ჩაბარება? ჩაბარების შემდეგ პასუხების შეცვლა შეუძლებელი იქნება.'
+        );
+        if (!ok) return;
+      }
+      setSubmitting(true);
+      setError(null);
+      try {
+        const res = await apiRequest<{ result: SimAttemptResult }>(
+          `/api/simulations/${snap.activeSim.id}/submit`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              attemptId: snap.attemptId,
+              stage1Text: snap.stage1Text,
+              stage1TimeSec: snap.stage1Sec,
+              stage2Answers: snap.stage2Answers,
+              stage2TimeSec: snap.stage2Sec,
+              stage3EssayText: snap.stage3EssayText,
+              stage3TimeSec: snap.stage3Sec,
+              totalTimeSec: snap.stage1Sec + snap.stage2Sec + snap.stage3Sec,
+            }),
+          }
+        );
+        setActiveSimUrlAndStorage(null);
+        try {
+          window.sessionStorage.removeItem(qIdxKey(snap.activeSim.id));
+          window.sessionStorage.removeItem(guestDraftKey(snap.activeSim.id));
+        } catch {
+          // ignore
+        }
+        setResult(res.result);
+        setResultTab('editing');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (user) {
+          onActivityRecorded();
+          loadOverview();
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'გამოცდის ჩაბარება ვერ მოხერხდა.');
+        autoSubmitLock.current = false;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [submitting, user, onActivityRecorded, loadOverview]
+  );
+
+  // Auto-submit when shared exam countdown reaches 0
+  useEffect(() => {
+    if (!activeSim || !started || result || autoSubmitLock.current) return;
+    if (totalRemainSec !== null && totalRemainSec <= 0) {
+      autoSubmitLock.current = true;
       setStageNotice('საერთო საგამოცდო დრო ამოიწურა — ნაშრომი ავტომატურად ჩაბარდა.');
       handleFinalSubmit(true);
-      return;
     }
-
-    if (stage === 1 && activeSim.editingTimeMinutes > 0 && stage1Sec >= activeSim.editingTimeMinutes * 60) {
-      autoAdvanceLock.current = true;
-      advanceToStage(2, 'I ნაწილის დრო ამოიწურა — ავტომატურად გადახვედით ტექსტის გააზრებაზე.');
-    } else if (
-      stage === 2 &&
-      activeSim.comprehensionTimeMinutes > 0 &&
-      stage2Sec >= activeSim.comprehensionTimeMinutes * 60
-    ) {
-      autoAdvanceLock.current = true;
-      advanceToStage(3, 'II ნაწილის დრო ამოიწურა — ავტომატურად გადახვედით თემის წერაზე.');
-    } else if (
-      stage === 3 &&
-      activeSim.essayTimeMinutes > 0 &&
-      stage3Sec >= activeSim.essayTimeMinutes * 60
-    ) {
-      autoAdvanceLock.current = true;
-      setStageNotice('თემის წერის დრო ამოიწურა — გამოცდა ავტომატურად ჩაბარდა.');
-      handleFinalSubmit(true);
-    }
-  }, [stage1Sec, stage2Sec, stage3Sec, stage, activeSim, started, result]);
+  }, [totalRemainSec, activeSim, started, result, handleFinalSubmit]);
 
   useEffect(() => {
-    autoAdvanceLock.current = false;
-  }, [stage, started, activeSim?.id]);
+    autoSubmitLock.current = false;
+  }, [activeSim?.id, started]);
 
-  async function openSimulation(simId: string) {
+  async function openSimulation(simId: string, directResume = false) {
     setLoading(true);
     setError(null);
     setStageNotice(null);
     try {
       const res = await apiRequest<{ simulation: SimulationDetail }>(`/api/simulations/${simId}`);
       setActiveSim(res.simulation);
-      setStarted(false);
-      setAttemptId(null);
-      setStage(1);
-      setStage1Text(res.simulation.editingOriginalText || '');
-      setStage2Answers({});
-      setStage3EssayText('');
-      setStage1Sec(0);
-      setStage2Sec(0);
-      setStage3Sec(0);
-      setSavedDraftAt(null);
       setResult(null);
+      if (directResume) {
+        await resumeSimulationFromSession(res.simulation);
+      } else {
+        setStarted(false);
+        setAttemptId(null);
+        setStage(1);
+        setActiveQuestionIdx(0);
+        setStage1Text('');
+        setStage2Answers({});
+        setStage3EssayText('');
+        setStage1Sec(0);
+        setStage2Sec(0);
+        setStage3Sec(0);
+        setDeadlineMs(null);
+        setSavedDraftAt(null);
+        setAutoSaveDirty(false);
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'სიმულაციის გახსნა ვერ მოხერხდა.');
@@ -188,39 +549,50 @@ export function ExamSimulationRunner({
 
   async function startSimulation(forceNew = false) {
     if (!activeSim) return;
+    if (forceNew && !window.confirm('დარწმუნებული ხარ, რომ გსურს თავიდან დაწყება? მიმდინარე შენახული პროგრესი წაიშლება.')) {
+      return;
+    }
     setError(null);
     setStageNotice(null);
+    setAutoSaveDirty(false);
+    autoSubmitLock.current = false;
+
     if (user) {
       try {
-        const res = await apiRequest<{
-          attempt: {
-            id: string;
-            currentStage: 1 | 2 | 3;
-            stage1Text: string;
-            stage1TimeSec: number;
-            stage2Answers: Record<string, string[]>;
-            stage2TimeSec: number;
-            stage3EssayText: string;
-            stage3TimeSec: number;
-            stage3SavedAt: string | null;
-          };
-        }>(`/api/simulations/${activeSim.id}/start`, {
-          method: 'POST',
-          body: JSON.stringify({ forceNew }),
-        });
-        setAttemptId(res.attempt.id);
-        setStage(res.attempt.currentStage);
-        setStage1Text(res.attempt.stage1Text || activeSim.editingOriginalText || '');
-        setStage2Answers(res.attempt.stage2Answers || {});
-        setStage3EssayText(res.attempt.stage3EssayText || '');
-        setStage1Sec(res.attempt.stage1TimeSec || 0);
-        setStage2Sec(res.attempt.stage2TimeSec || 0);
-        setStage3Sec(res.attempt.stage3TimeSec || 0);
-        setSavedDraftAt(res.attempt.stage3SavedAt || null);
-        if (res.attempt.currentStage > 1 && !forceNew) {
-          setStageNotice(
-            `გაგრძელდა შენი შენახული სიმულაცია — ${res.attempt.currentStage}-ლი ეტაპიდან.`
-          );
+        const res = await apiRequest<{ attempt: SimAttemptSession }>(
+          `/api/simulations/${activeSim.id}/start`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ forceNew }),
+          }
+        );
+        const a = res.attempt;
+        setAttemptId(a.id);
+        setStage(a.currentStage);
+        setStage1Text(a.stage1Text ?? '');
+        setStage2Answers(a.stage2Answers || {});
+        setStage3EssayText(a.stage3EssayText || '');
+        setStage1Sec(a.stage1TimeSec || 0);
+        setStage2Sec(a.stage2TimeSec || 0);
+        setStage3Sec(a.stage3TimeSec || 0);
+        setSavedDraftAt(a.stage3SavedAt || null);
+        if (forceNew) {
+          setActiveQuestionIdx(0);
+          try {
+            window.sessionStorage.removeItem(qIdxKey(activeSim.id));
+          } catch {
+            // ignore
+          }
+        }
+        if (typeof a.remainingSec === 'number') {
+          setDeadlineMs(Date.now() + a.remainingSec * 1000);
+        } else if (activeSim.totalTimeMinutes > 0) {
+          setDeadlineMs(Date.now() + activeSim.totalTimeMinutes * 60 * 1000);
+        } else {
+          setDeadlineMs(null);
+        }
+        if (!forceNew && a.currentStage > 1) {
+          setStageNotice(`გაგრძელდა შენი შენახული სიმულაცია — ${a.currentStage}-ლი ეტაპიდან.`);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'გამოცდის დაწყება ვერ მოხერხდა.');
@@ -229,138 +601,95 @@ export function ExamSimulationRunner({
     } else {
       setAttemptId(null);
       setStage(1);
-      setStage1Text(activeSim.editingOriginalText || '');
+      setActiveQuestionIdx(0);
+      setStage1Text('');
       setStage2Answers({});
       setStage3EssayText('');
       setStage1Sec(0);
       setStage2Sec(0);
       setStage3Sec(0);
       setSavedDraftAt(null);
+      setDeadlineMs(
+        activeSim.totalTimeMinutes > 0 ? Date.now() + activeSim.totalTimeMinutes * 60 * 1000 : null
+      );
+      try {
+        window.sessionStorage.removeItem(guestDraftKey(activeSim.id));
+      } catch {
+        // ignore
+      }
     }
+
+    setNowMs(Date.now());
     setStarted(true);
+    setActiveSimUrlAndStorage(activeSim.id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  async function saveCurrentStageDraft(showFeedback = true) {
-    if (!activeSim || !user || !attemptId) return;
-    setSavingDraft(true);
-    try {
-      const res = await apiRequest<{ savedAt: string }>(
-        `/api/simulations/${activeSim.id}/save-stage`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            attemptId,
-            stage1Text,
-            stage1TimeSec: stage1Sec,
-            stage2Answers,
-            stage2TimeSec: stage2Sec,
-            stage3EssayText,
-            stage3TimeSec: stage3Sec,
-          }),
-        }
-      );
-      setSavedDraftAt(res.savedAt);
-      if (showFeedback) {
-        setStageNotice('ნაშრომის მონახაზი შენახულია.');
-        window.setTimeout(() => setStageNotice(null), 3000);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'შენახვა ვერ მოხერხდა.');
-    } finally {
-      setSavingDraft(false);
-    }
-  }
-
-  async function advanceToStage(next: 2 | 3, autoMessage?: string) {
+  async function advanceToStage(next: 2 | 3) {
     if (!activeSim) return;
-    if (!autoMessage) {
-      const msg =
-        next === 2
-          ? 'დაასრულე I ნაწილი (ტექსტის რედაქტირება) და გადახვიდე ტექსტის გააზრებაზე? უკან დაბრუნება შეუძლებელი იქნება.'
-          : 'დაასრულე II ნაწილი (ტექსტის გააზრება) და გადახვიდე თემის წერაზე? უკან დაბრუნება შეუძლებელი იქნება.';
+
+    if (next === 2) {
+      const msg = stage1Text.trim()
+        ? 'დაასრულე 1. რედაქტირება და გადახვიდე 2. პუბლიცისტური წერილის გააზრებაზე? ამ ეტაპზე უკან დაბრუნება შეუძლებელი იქნება.'
+        : 'რედაქტირების ველი ცარიელია. მაინც გსურს გადასვლა 2. პუბლიცისტური წერილის გააზრებაზე?';
       if (!window.confirm(msg)) return;
+    } else {
+      const unanswered = activeSim.compQuestions.filter(
+        (q) => (stage2Answers[q.id] || []).length === 0
+      ).length;
+      if (unanswered > 0) {
+        setError(`შემდეგ ნაწილზე გადასასვლელად უპასუხე ყველა კითხვას (დარჩენილია ${unanswered}).`);
+        return;
+      }
+      if (
+        !window.confirm(
+          'დაასრულე 2. პუბლიცისტური წერილის გააზრება და გადახვიდე 3. ტექსტის მიხედვით თემის დაწერაზე? უკან დაბრუნება შეუძლებელი იქნება.'
+        )
+      ) {
+        return;
+      }
     }
 
     if (user && attemptId) {
       try {
-        await apiRequest(`/api/simulations/${activeSim.id}/save-stage`, {
-          method: 'POST',
-          body: JSON.stringify({
-            attemptId,
-            advanceTo: next,
-            stage1Text,
-            stage1TimeSec: stage1Sec,
-            stage2Answers,
-            stage2TimeSec: stage2Sec,
-          }),
-        });
+        const res = await apiRequest<{ remainingSec?: number | null }>(
+          `/api/simulations/${activeSim.id}/save-stage`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              attemptId,
+              advanceTo: next,
+              stage1Text,
+              stage1TimeSec: stage1Sec,
+              stage2Answers,
+              stage2TimeSec: stage2Sec,
+            }),
+          }
+        );
+        if (typeof res.remainingSec === 'number') {
+          setDeadlineMs(Date.now() + res.remainingSec * 1000);
+        }
+        setAutoSaveDirty(false);
       } catch {
-        // Proceed smoothly even if transient network drop; full payload is sent on submit
+        // Proceed smoothly; full payload is still saved on final submit
       }
     }
 
     setStage(next);
-    setStageNotice(autoMessage || null);
+    if (next === 2) setActiveQuestionIdx(0);
+    setStageNotice(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  async function handleFinalSubmit(skipConfirm = false) {
-    if (!activeSim || submitting) return;
-    if (!skipConfirm) {
-      const ok = window.confirm(
-        'დაასრულო და ჩააბარო მთელი გამოცდა? ჩაბარების შემდეგ ნაშრომის შეცვლა შეუძლებელი იქნება.'
-      );
-      if (!ok) return;
-    }
-    setSubmitting(true);
+  function backToCatalog() {
+    setResult(null);
+    setActiveSim(null);
+    setStarted(false);
+    setDeadlineMs(null);
     setError(null);
-    try {
-      const res = await apiRequest<{ result: SimAttemptResult }>(
-        `/api/simulations/${activeSim.id}/submit`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            attemptId,
-            stage1Text,
-            stage1TimeSec: stage1Sec,
-            stage2Answers,
-            stage2TimeSec: stage2Sec,
-            stage3EssayText,
-            stage3TimeSec: stage3Sec,
-            totalTimeSec: stage1Sec + stage2Sec + stage3Sec,
-          }),
-        }
-      );
-      setResult(res.result);
-      setResultTab('editing');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (user) {
-        onActivityRecorded();
-        loadOverview();
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'გამოცდის ჩაბარება ვერ მოხერხდა.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function openPastAttempt(id: string) {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiRequest<{ result: SimAttemptResult }>(
-        `/api/simulations/attempts/${id}`
-      );
-      setResult(res.result);
-      setResultTab('essay');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'შედეგის გახსნა ვერ მოხერხდა.');
-    } finally {
-      setLoading(false);
-    }
+    setStageNotice(null);
+    setActiveSimUrlAndStorage(null);
+    loadOverview();
   }
 
   function selectCompOption(questionId: string, optionId: string) {
@@ -368,6 +697,7 @@ export function ExamSimulationRunner({
       ...prev,
       [questionId]: [optionId],
     }));
+    setAutoSaveDirty(true);
   }
 
   const answeredStage2Count = useMemo(() => {
@@ -379,17 +709,17 @@ export function ExamSimulationRunner({
   // 1. UNIFIED RESULTS VIEW
   // =========================================================================
   if (result) {
+    const editingScore = result.stage1Result?.score ?? result.stage1Score ?? 0;
+    const editingMax = result.stage1Result?.maxScore ?? result.stage1MaxScore ?? 16;
+    const totalMax = result.totalMaxScore ?? editingMax + result.stage2MaxScore + result.essayMaxScore;
+    const isGraded = result.status === 'graded' && result.essayScore !== null;
+
     return (
       <div className="relative space-y-6 animate-prepex-in">
         <AmbientPageOrnaments tone="focused" />
         <button
           type="button"
-          onClick={() => {
-            setResult(null);
-            setActiveSim(null);
-            setStarted(false);
-            loadOverview();
-          }}
+          onClick={backToCatalog}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[#347653] hover:text-[#214C38]"
         >
           <ArrowLeft size={16} /> ყველა სიმულაცია
@@ -405,7 +735,7 @@ export function ExamSimulationRunner({
                 {result.simulationTitle}
               </h1>
               <p className="text-xs text-[#6E7A70]">
-                დახარჯული დრო: {formatDuration(result.totalTimeSec)}
+                დახარჯული დრო: {formatClock(result.totalTimeSec)}
                 {result.submittedAt ? ` · ჩაბარებულია: ${formatGeorgianDate(result.submittedAt)}` : ''}
               </p>
               {!result.savedToProfile && (
@@ -419,85 +749,88 @@ export function ExamSimulationRunner({
               )}
             </div>
 
-            <div className="inline-flex items-center gap-2 self-start rounded-full px-4 py-1.5 text-xs font-semibold border bg-[#F7F5EC] border-[#DCE4D9] text-[#214C38]">
-              {result.status === 'graded'
-                ? 'თემა შეფასებულია ადმინისტრატორის მიერ'
-                : 'თემა ელოდება ადმინისტრატორის შეფასებას'}
+            <div
+              className={`inline-flex items-center gap-2 self-start rounded-full px-4 py-1.5 text-xs font-semibold border ${
+                isGraded
+                  ? 'bg-[#EAF5EF] border-[#9AD0B3] text-[#1C4A36]'
+                  : 'bg-[#FDF6E7] border-[#ECD6A4] text-[#8A5A16]'
+              }`}
+            >
+              {isGraded ? 'სამივე ნაწილი შეფასებულია' : 'თემის შეფასებას ელოდება'}
             </div>
           </div>
 
-          {/* Combined 60-Point Status Strip */}
-          {typeof result.totalScore === 'number' && typeof result.totalMaxScore === 'number' && (
-            <div className="rounded-2xl border border-[#C3DEC5] bg-[#EAF5EF] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#2E5D40]">
-                  {result.isFinalTotal ? 'საბოლოო საერთო ქულა' : 'მიმდინარე ავტომატური ქულა (თემის გარეშე)'}
-                </div>
-                <div className="text-xs text-[#3C5646] mt-0.5">
-                  {result.isFinalTotal
-                    ? 'სამივე ნაწილი შეფასებულია.'
-                    : 'თემა 0 ქულად არ ითვლება — საბოლოო ქულა განახლდება ადმინისტრატორის შეფასების შემდეგ.'}
-                </div>
+          {/* 4-Card Unified Results Summary: 1. Editing / 2. Publicistic Comp / 3. Essay / Total */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="rounded-2xl bg-[#FCF7EB] border border-[#E6D1A8] p-5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#8A5A16] flex items-center gap-1.5">
+                <FileEdit size={14} className="shrink-0" /> 1. რედაქტირება
               </div>
-              <div className="font-editorial text-3xl font-bold text-[#1D4632] tabular-nums">
-                {result.totalScore} / {result.isFinalTotal ? result.totalMaxScore : (result.stage1MaxScore ?? 16) + result.stage2MaxScore} ქ.
+              <div className="font-editorial text-2xl font-bold text-[#214C38] tabular-nums">
+                {editingScore} / {editingMax}
               </div>
+              <div className="text-[11px] text-[#6E7A70] tabular-nums">
+                {result.stage1Result
+                  ? `+${result.stage1Result.rawEarned} · −${result.stage1Result.totalPenalty}`
+                  : 'ავტომატური შეფასება'}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#EFF6EF] border border-[#C3DEC5] p-5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#214C38] flex items-center gap-1.5">
+                <BookOpenCheck size={14} className="shrink-0" /> 2. პუბლიცისტური წერილის გააზრება
+              </div>
+              <div className="font-editorial text-2xl font-bold text-[#214C38] tabular-nums">
+                {result.stage2Score} / {result.stage2MaxScore}
+              </div>
+              <div className="text-[11px] text-[#6E7A70] tabular-nums">
+                {result.stage2Percentage}% სწორი პასუხი
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#EFF7F6] border border-[#BDD9D4] p-5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#1F564F] flex items-center gap-1.5">
+                <PenLine size={14} className="shrink-0" /> 3. ტექსტის მიხედვით თემის დაწერა
+              </div>
+              <div className="font-editorial text-xl sm:text-2xl font-bold text-[#214C38] tabular-nums leading-tight">
+                {isGraded ? `${result.essayScore} / ${result.essayMaxScore}` : 'მოლოდინში'}
+              </div>
+              <div className="text-[11px] text-[#6E7A70]">
+                {isGraded
+                  ? 'ადმინისტრატორის შეფასება'
+                  : 'თემის შეფასებას ელოდება'}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#EAF5EF] border-2 border-[#347653]/40 p-5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#1D4632] flex items-center gap-1.5">
+                <ClipboardCheck size={14} className="shrink-0" /> საერთო შედეგი
+              </div>
+              <div className="font-editorial text-xl sm:text-2xl font-bold text-[#1D4632] tabular-nums leading-tight">
+                {isGraded
+                  ? `${result.totalScore} / ${totalMax}`
+                  : 'მოლოდინში'}
+              </div>
+              <div className="text-[11px] text-[#2E5D40]">
+                {isGraded
+                  ? `საბოლოო ქულა (${totalMax}-დან)`
+                  : `თემის შეფასებას ელოდება (მაქს. ${totalMax})`}
+              </div>
+            </div>
+          </div>
+
+          {!isGraded && (
+            <div className="rounded-xl border border-[#ECD6A4] bg-[#FDF6E7] px-4 py-3 text-xs sm:text-sm text-[#6D4710]">
+              თემა 0 ქულად არ ითვლება. რედაქტირების ({editingScore}/{editingMax}) და პუბლიცისტური წერილის გააზრების ({result.stage2Score}/{result.stage2MaxScore}) შედეგები უკვე შენახულია — საბოლოო ქულა {totalMax}-დან განახლდება ადმინისტრატორის შეფასებისთანავე.
             </div>
           )}
-
-          {/* 3-Part Summary Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-2xl bg-[#FCF7EB] border border-[#E6D1A8] p-5 space-y-1">
-              <div className="text-xs font-semibold text-[#8A5A16] flex items-center gap-1.5">
-                <FileEdit size={14} /> I ნაწილი — რედაქტირება
-              </div>
-              <div className="font-editorial text-2xl font-bold text-[#214C38] tabular-nums">
-                {result.stage1Result
-                  ? `${result.stage1Result.score} / ${result.stage1Result.maxScore} ქულა`
-                  : typeof result.stage1Score === 'number'
-                    ? `${result.stage1Score} / ${result.stage1MaxScore ?? 16} ქულა`
-                    : `${result.editingErrors.length} შეცდომის განხილვა`}
-              </div>
-              <div className="text-xs text-[#6E7A70]">
-                {result.stage1Result
-                  ? `მიღებული +${result.stage1Result.rawEarned} · დაკლებული −${result.stage1Result.totalPenalty}`
-                  : 'შეადარე შენი ტექსტი გასწორებულ ნიმუშს.'}
-              </div>
-            </div>
-
-            <div className="rounded-2xl bg-[#EFF6EF] border border-[#C3DEC5] p-5 space-y-1">
-              <div className="text-xs font-semibold text-[#214C38] flex items-center gap-1.5">
-                <BookOpenCheck size={14} /> II ნაწილი — ტექსტის გააზრება
-              </div>
-              <div className="font-editorial text-2xl font-bold text-[#214C38] tabular-nums">
-                {result.stage2Score} / {result.stage2MaxScore} ქულა ({result.stage2Percentage}%)
-              </div>
-              <div className="text-xs text-[#6E7A70]">ავტომატურად შეფასებული შედეგი.</div>
-            </div>
-
-            <div className="rounded-2xl bg-[#EFF7F6] border border-[#BDD9D4] p-5 space-y-1">
-              <div className="text-xs font-semibold text-[#1F564F] flex items-center gap-1.5">
-                <PenLine size={14} /> III ნაწილი — თემა
-              </div>
-              <div className="font-editorial text-2xl font-bold text-[#214C38] tabular-nums">
-                {result.essayScore !== null
-                  ? `${result.essayScore} / ${result.essayMaxScore} ქულა`
-                  : `მოლოდინში (მაქს. ${result.essayMaxScore})`}
-              </div>
-              <div className="text-xs text-[#6E7A70]">
-                {result.status === 'graded'
-                  ? 'ადმინისტრატორმა შეაფასა და დატოვა კომენტარი.'
-                  : 'შეფასდება ადმინისტრატორის მიერ (არ ითვლება 0-ად).'}
-              </div>
-            </div>
-          </div>
 
           {/* Result Navigation Tabs */}
           <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-[#EEF4EC] w-fit max-w-full">
             {[
-              { id: 'editing', label: 'I. რედაქტირების განხილვა' },
-              { id: 'comprehension', label: 'II. გააზრების პასუხები' },
-              { id: 'essay', label: 'III. ჩაბარებული თემა' },
+              { id: 'editing', label: '1. რედაქტირება' },
+              { id: 'comprehension', label: '2. პუბლიცისტური წერილის გააზრება' },
+              { id: 'essay', label: '3. ტექსტის მიხედვით თემის დაწერა' },
             ].map((t) => (
               <button
                 key={t.id}
@@ -525,7 +858,7 @@ export function ExamSimulationRunner({
                       რედაქტირების შეფასება (8 + 2 + 6 სქემა)
                     </h2>
                     <p className="text-xs text-[#5B685E] mt-0.5">
-                      სწორი გასწორება: +ქულა · არასწორი/ზედმეტი ცვლილება: −1 · გამოტოვებული შეცდომა: 0 (დამატებითი მინუსის გარეშე)
+                      სწორი გასწორება: +ქულა · არასწორი/ზედმეტი ცვლილება: −1 · გამოტოვებული შეცდომა: 0
                     </p>
                   </div>
                   <div className="rounded-xl bg-[#EAF5EF] border border-[#C6E4D3] px-4 py-2 text-center tabular-nums">
@@ -627,6 +960,7 @@ export function ExamSimulationRunner({
                 </div>
               </div>
             )}
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-2.5">
                 <h2 className="font-semibold text-sm text-[#4A574D]">შენი რედაქტირებული ტექსტი</h2>
@@ -649,40 +983,44 @@ export function ExamSimulationRunner({
               </div>
             )}
 
-            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4">
-              <h2 className="font-editorial text-xl font-bold text-[#214C38]">
-                შეცდომების დეტალური განმარტება ({result.editingErrors.length})
-              </h2>
-              <div className="space-y-3">
-                {result.editingErrors.map((errItem, idx) => (
-                  <div
-                    key={errItem.id}
-                    className="rounded-xl border border-[#E1E2D7] bg-[#FAF9F5] p-4 space-y-2"
-                  >
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-bold text-[#214C38]">#{idx + 1}</span>
-                      {errItem.errorType && (
-                        <span className="rounded-full bg-[#F9F1E1] border border-[#E6D1A8] px-2.5 py-0.5 text-[11px] font-medium text-[#8A5A16]">
-                          {errItem.errorType}
+            {result.editingErrors.length > 0 && (
+              <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4">
+                <h2 className="font-editorial text-xl font-bold text-[#214C38]">
+                  შეცდომების დეტალური განმარტება ({result.editingErrors.length})
+                </h2>
+                <div className="space-y-3">
+                  {result.editingErrors.map((errItem, idx) => (
+                    <div
+                      key={errItem.id}
+                      className="rounded-xl border border-[#E1E2D7] bg-[#FAF9F5] p-4 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-bold text-[#214C38]">#{idx + 1}</span>
+                        {errItem.errorType && (
+                          <span className="rounded-full bg-[#F9F1E1] border border-[#E6D1A8] px-2.5 py-0.5 text-[11px] font-medium text-[#8A5A16]">
+                            {errItem.errorType}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="line-through text-[#992F2B] bg-[#FCEFEE] px-2 py-0.5 rounded">
+                          {errItem.incorrectFragment}
                         </span>
+                        <ArrowRight size={14} className="text-[#6E7A70]" />
+                        <span className="font-medium text-[#20543E] bg-[#EAF5EF] px-2 py-0.5 rounded">
+                          {errItem.correctFragment}
+                        </span>
+                      </div>
+                      {errItem.explanation && (
+                        <p className="text-xs sm:text-sm text-[#4A574D] leading-relaxed">
+                          {errItem.explanation}
+                        </p>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="line-through text-[#992F2B] bg-[#FCEFEE] px-2 py-0.5 rounded">
-                        {errItem.incorrectFragment}
-                      </span>
-                      <ArrowRight size={14} className="text-[#6E7A70]" />
-                      <span className="font-medium text-[#20543E] bg-[#EAF5EF] px-2 py-0.5 rounded">
-                        {errItem.correctFragment}
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-[#4A574D] leading-relaxed">
-                      {errItem.explanation}
-                    </p>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
 
@@ -776,7 +1114,7 @@ export function ExamSimulationRunner({
 
         {resultTab === 'essay' && (
           <div className="space-y-5">
-            {result.status === 'graded' && (
+            {isGraded && (
               <div className="rounded-2xl bg-[#EAF5EF] border border-[#9AD0B3] p-4 sm:p-6 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-[#1C4A36] flex items-center gap-2">
@@ -842,28 +1180,37 @@ export function ExamSimulationRunner({
   // 2. PRE-EXAM BRIEFING
   // =========================================================================
   if (activeSim && !started) {
+    const summaryRow = simulations.find((s) => s.id === activeSim.id);
+    const hasInProgress = Boolean(summaryRow?.inProgress);
+    const totalMin =
+      activeSim.totalTimeMinutes > 0
+        ? activeSim.totalTimeMinutes
+        : activeSim.editingTimeMinutes +
+          activeSim.comprehensionTimeMinutes +
+          activeSim.essayTimeMinutes;
+
     return (
       <div className="relative max-w-3xl mx-auto space-y-5 animate-prepex-in">
         <AmbientPageOrnaments tone="focused" />
         <button
           type="button"
-          onClick={() => setActiveSim(null)}
+          onClick={backToCatalog}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[#347653] hover:text-[#214C38]"
         >
           <ArrowLeft size={16} /> ყველა სიმულაცია
         </button>
 
-        <div className="rounded-2xl bg-white border border-[#E1E2D7] overflow-hidden">
+        <div className="rounded-2xl bg-white border border-[#E1E2D7] overflow-hidden shadow-xs">
           {activeSim.compCoverUrl && (
             <AdaptiveCover
               src={activeSim.compCoverUrl}
               alt={activeSim.title}
               mode="full"
-              fullMaxHeightClass="max-h-[42vh] sm:max-h-[380px]"
+              fullMaxHeightClass="max-h-[42vh] sm:max-h-[360px]"
             />
           )}
 
-          <div className="p-4 sm:p-8 space-y-6">
+          <div className="p-5 sm:p-8 space-y-6">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#347653]">
                 <ClipboardCheck size={14} /> სრული სამნაწილიანი საგამოცდო სიმულაცია
@@ -876,38 +1223,53 @@ export function ExamSimulationRunner({
               </p>
             </div>
 
-            {/* Strict 3-Stage Roadmap */}
+            {/* Shared Timer Info Banner */}
+            <div className="rounded-xl bg-[#F4F8F2] border border-[#CBE0CC] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="inline-flex items-center gap-2 font-semibold text-[#214C38]">
+                <Clock size={16} className="text-[#347653]" />
+                საერთო საგამოცდო დრო:{' '}
+                {totalMin > 0 ? `${totalMin} წუთი` : 'შეუზღუდავი'}
+              </span>
+              <span className="text-xs text-[#4F6155]">
+                ერთიანი ტაიმერი იწყება დაწყებისას და არ ჩერდება გვერდის განახლებაზე
+              </span>
+            </div>
+
+            {/* 3-Stage Roadmap */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="rounded-xl border border-[#E6D1A8] bg-[#FCF7EB] p-4 space-y-1">
-                <div className="text-xs font-bold text-[#8A5A16]">I ეტაპი</div>
-                <div className="font-semibold text-sm text-[#214C38]">ტექსტის რედაქტირება</div>
-                <div className="text-xs text-[#6E7A70] tabular-nums">
-                  {activeSim.editingTimeMinutes > 0
-                    ? `${activeSim.editingTimeMinutes} წუთი`
-                    : 'საერთო დროის ფარგლებში'}
-                </div>
+                <div className="text-xs font-bold text-[#8A5A16]">ნაწილი 1</div>
+                <div className="font-semibold text-sm text-[#214C38]">რედაქტირება</div>
+                <div className="text-xs text-[#6E7A70] tabular-nums">მაქს. 16 ქულა</div>
               </div>
               <div className="rounded-xl border border-[#C3DEC5] bg-[#EFF6EF] p-4 space-y-1">
-                <div className="text-xs font-bold text-[#214C38]">II ეტაპი</div>
-                <div className="font-semibold text-sm text-[#214C38]">ტექსტის გააზრება</div>
+                <div className="text-xs font-bold text-[#214C38]">ნაწილი 2</div>
+                <div className="font-semibold text-sm text-[#214C38]">პუბლიცისტური წერილის გააზრება</div>
                 <div className="text-xs text-[#6E7A70] tabular-nums">
-                  {activeSim.questionCount} კითხვა ·{' '}
-                  {activeSim.comprehensionTimeMinutes > 0
-                    ? `${activeSim.comprehensionTimeMinutes} წუთი`
-                    : 'საერთო დრო'}
+                  {activeSim.questionCount} კითხვა · მაქს. 12 ქულა
                 </div>
               </div>
               <div className="rounded-xl border border-[#BDD9D4] bg-[#EFF7F6] p-4 space-y-1">
-                <div className="text-xs font-bold text-[#1F564F]">III ეტაპი</div>
-                <div className="font-semibold text-sm text-[#214C38]">თემის წერა</div>
+                <div className="text-xs font-bold text-[#1F564F]">ნაწილი 3</div>
+                <div className="font-semibold text-sm text-[#214C38]">ტექსტის მიხედვით თემის დაწერა</div>
                 <div className="text-xs text-[#6E7A70] tabular-nums">
-                  მაქს. {activeSim.essayMaxScore} ქულა ·{' '}
-                  {activeSim.essayTimeMinutes > 0
-                    ? `${activeSim.essayTimeMinutes} წუთი`
-                    : 'საერთო დრო'}
+                  მაქს. {activeSim.essayMaxScore} ქულა
                 </div>
               </div>
             </div>
+
+            {hasInProgress && summaryRow?.inProgress && (
+              <div className="rounded-xl bg-[#EAF5EF] border border-[#9AD0B3] px-4 py-3 text-xs sm:text-sm text-[#1C4A36] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  გაქვს დაწყებული სიმულაცია ({summaryRow.inProgress.currentStage}-ლი ეტაპი).
+                </span>
+                {typeof summaryRow.inProgress.remainingSec === 'number' && (
+                  <span className="font-bold tabular-nums">
+                    დარჩენილი დრო: {formatClock(summaryRow.inProgress.remainingSec)}
+                  </span>
+                )}
+              </div>
+            )}
 
             {!user && (
               <div className="rounded-xl bg-[#FDF6E7] border border-[#ECD6A4] p-4 text-xs text-[#6D4710] flex flex-wrap items-center justify-between gap-2">
@@ -930,9 +1292,10 @@ export function ExamSimulationRunner({
                 onClick={() => startSimulation(false)}
                 className="flex-1 py-3 px-6 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
               >
-                გამოცდის დაწყება <ArrowRight size={16} />
+                {hasInProgress ? 'სიმულაციის გაგრძელება' : 'სიმულაციის დაწყება'}{' '}
+                <ArrowRight size={16} />
               </button>
-              {user && (
+              {user && hasInProgress && (
                 <button
                   type="button"
                   onClick={() => startSimulation(true)}
@@ -949,68 +1312,67 @@ export function ExamSimulationRunner({
   }
 
   // =========================================================================
-  // 3. ACTIVE STRICTLY SEQUENTIAL 3-PART SESSION
+  // 3. ACTIVE 3-STAGE EXAM SESSION WITH SHARED PERSISTENT TIMER
   // =========================================================================
   if (activeSim && started) {
-    const stageLimitMin =
-      stage === 1
-        ? activeSim.editingTimeMinutes
-        : stage === 2
-          ? activeSim.comprehensionTimeMinutes
-          : activeSim.essayTimeMinutes;
-    const stageElapsed = stage === 1 ? stage1Sec : stage === 2 ? stage2Sec : stage3Sec;
-    const stageRemainSec = stageLimitMin > 0 ? Math.max(0, stageLimitMin * 60 - stageElapsed) : null;
-
-    const totalLimitMin = activeSim.totalTimeMinutes;
-    const totalElapsed = stage1Sec + stage2Sec + stage3Sec;
-    const totalRemainSec = totalLimitMin > 0 ? Math.max(0, totalLimitMin * 60 - totalElapsed) : null;
-
+    const totalQuestions = activeSim.compQuestions.length;
+    const safeQIdx = Math.max(0, Math.min(totalQuestions - 1, activeQuestionIdx));
+    const currentQ = activeSim.compQuestions[safeQIdx] ?? null;
+    const currentSelected = currentQ ? stage2Answers[currentQ.id] || [] : [];
     const overallPct = stage === 1 ? 33 : stage === 2 ? 66 : 100;
+    const isLowTime = totalRemainSec !== null && totalRemainSec < 300;
 
     return (
       <div className="relative space-y-5 animate-prepex-in">
         <AmbientPageOrnaments tone="focused" />
-        {/* Persistent Progress & Timer Header */}
-        <div className="sticky top-16 z-20 rounded-2xl bg-[#FBF8F0]/95 backdrop-blur border border-[#D8DACD] p-4 space-y-3 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+
+        {/* Persistent Shared Exam Timer & Progress Header */}
+        <div className="sticky top-16 z-20 rounded-2xl bg-[#FBF8F0]/95 backdrop-blur border border-[#D8DACD] p-3.5 sm:p-4 space-y-3 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0">
-              <div className="text-xs text-[#6E7A70] truncate">{activeSim.title}</div>
+              <div className="text-[11px] sm:text-xs text-[#6E7A70] truncate">{activeSim.title}</div>
               <div className="font-semibold text-sm text-[#214C38]">
                 {stage === 1
-                  ? 'I ეტაპი: ტექსტის რედაქტირება'
+                  ? '1. რედაქტირება (16 ქ.)'
                   : stage === 2
-                    ? 'II ეტაპი: ტექსტის გააზრება'
-                    : 'III ეტაპი: თემის წერა'}
+                    ? '2. პუბლიცისტური წერილის გააზრება (12 ქ.)'
+                    : `3. ტექსტის მიხედვით თემის დაწერა (${activeSim.essayMaxScore} ქ.)`}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 tabular-nums">
-              {stageRemainSec !== null && (
-                <div
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-bold transition-colors ${
-                    stageRemainSec < 120
-                      ? 'bg-[#FCEFEE] border-[#EABAB8] text-[#992F2B] animate-prepex-timer-warn'
-                      : 'bg-white border-[#E1E2D7] text-[#214C38]'
-                  }`}
-                >
-                  <Clock size={15} />
-                  <span>ეტაპი: {formatDuration(stageRemainSec)}</span>
-                </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              {user && attemptId && (
+                <span className="hidden sm:inline text-[11px] text-[#5F6C62]">
+                  {savingDraft
+                    ? 'ინახება...'
+                    : savedDraftAt
+                      ? 'პროგრესი შენახულია'
+                      : autoSaveDirty
+                        ? 'შესანახია...'
+                        : ''}
+                </span>
               )}
               {totalRemainSec !== null && (
-                <div className="text-xs text-[#5F6C62] font-medium">
-                  სულ დარჩა: {formatDuration(totalRemainSec)}
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-bold tabular-nums transition-colors ${
+                    isLowTime
+                      ? 'bg-[#FCEFEE] border-[#EABAB8] text-[#992F2B] animate-prepex-timer-warn'
+                      : 'bg-white border-[#C8D9CA] text-[#1D4632]'
+                  }`}
+                >
+                  <Clock size={15} className="shrink-0" />
+                  <span>{formatClock(totalRemainSec)}</span>
                 </div>
               )}
             </div>
           </div>
 
-          {/* 3-Step Locked Stepper */}
+          {/* 3-Step Sequential Stepper */}
           <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
             {[
-              { n: 1 as const, label: 'I. რედაქტირება' },
-              { n: 2 as const, label: 'II. გააზრება' },
-              { n: 3 as const, label: 'III. თემა' },
+              { n: 1 as const, label: '1. რედაქტირება' },
+              { n: 2 as const, label: '2. პუბლიცისტური გააზრება' },
+              { n: 3 as const, label: '3. თემის დაწერა' },
             ].map((s) => {
               const isDone = stage > s.n;
               const isActive = stage === s.n;
@@ -1038,7 +1400,7 @@ export function ExamSimulationRunner({
 
           <div className="h-1.5 w-full rounded-full bg-[#E6ECE2] overflow-hidden">
             <div
-              className="h-full bg-[#347653] animate-prepex-sheen transition-all duration-500"
+              className="h-full bg-[#347653] transition-all duration-500"
               style={{ width: `${overallPct}%` }}
             />
           </div>
@@ -1051,86 +1413,123 @@ export function ExamSimulationRunner({
         )}
         {stageNotice && (
           <div className="rounded-xl bg-[#EAF5EF] border border-[#C6E4D3] px-4 py-3 text-sm text-[#20543E] flex items-center gap-2">
-            <AlertCircle size={16} />
+            <AlertCircle size={16} className="shrink-0" />
             <span>{stageNotice}</span>
           </div>
         )}
 
-        {/* STAGE 1: FULL TEXT EDITING */}
+        {/* STAGE 1: FULL ORIGINAL TEXT + ONE LARGE EDITING TEXTAREA (NO PER-ERROR UI) */}
         {stage === 1 && (
-          <div key="stage-1" className="animate-prepex-stage rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-8 space-y-5">
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8A5A16]">
-                <FileEdit size={14} /> I ნაწილი — ტექსტის რედაქტირება
+          <div key="stage-1" className="animate-prepex-stage space-y-5">
+            <div className="rounded-2xl bg-white border border-[#E6D1A8] p-4 sm:p-7 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8A5A16]">
+                  <FileEdit size={14} /> 1. რედაქტირება (მაქს. 16 ქულა)
+                </div>
+                <span className="text-[11px] text-[#7A6B4A]">
+                  გრამატიკა 8 · სტილისტიკა 2 · პუნქტუაცია 6
+                </span>
               </div>
-              <p className="text-sm text-[#4A574D] leading-relaxed">
+              <p className="text-xs sm:text-sm text-[#4A574D] leading-relaxed">
                 {activeSim.editingInstruction ||
-                  'ყურადღებით წაიკითხე ტექსტი და გაასწორე მასში დაშვებული ყველა შეცდომა უშუალოდ ტექსტის ველში.'}
+                  'ყურადღებით წაიკითხე ქვემოთ მოცემული ტექსტი და ქვედა ველში ჩაწერე მთლიანი, სრულად გასწორებული ვარიანტი.'}
               </p>
+
+              <div className="rounded-xl border border-[#E8E0CB] bg-[#FCFBF5] p-4 sm:p-5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8A5A16] mb-2">
+                  საწყისი ტექსტი
+                </div>
+                <div className="font-editorial text-[15px] sm:text-[16px] leading-[1.9] text-[#214C38] whitespace-pre-wrap break-words select-text">
+                  {activeSim.editingOriginalText}
+                </div>
+              </div>
             </div>
 
-            <textarea
-              rows={12}
-              value={stage1Text}
-              onChange={(e) => setStage1Text(e.target.value)}
-              className="w-full p-5 rounded-2xl border border-[#E6D1A8] bg-[#FCF9F0] font-editorial text-[16px] leading-[1.9] text-[#214C38] outline-none focus:border-[#8A5A16]"
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <div className="flex flex-wrap items-center gap-3 text-xs text-[#6E7A70]">
-                <span>{countWords(stage1Text)} სიტყვა</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('დავაბრუნო საწყისი გასარედაქტირებელი ტექსტი?')) {
-                      setStage1Text(activeSim.editingOriginalText || '');
-                    }
-                  }}
-                  className="text-[#8A5A16] hover:underline inline-flex items-center gap-1"
+            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-7 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="sim-stage1-textarea"
+                  className="text-sm font-semibold text-[#214C38]"
                 >
-                  <RotateCcw size={12} /> საწყის ტექსტზე დაბრუნება
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-                {user && attemptId && (
+                  გასწორებული სრული ტექსტი
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={savingDraft}
-                    onClick={() => saveCurrentStageDraft(true)}
-                    className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl border border-[#E1E2D7] bg-white hover:bg-[#F7F5EC] text-xs font-medium text-[#214C38] inline-flex items-center gap-1.5"
+                    onClick={() => {
+                      if (
+                        stage1Text.trim() &&
+                        !window.confirm('ჩავსვა საწყისი ტექსტი და ჩავანაცვლო მიმდინარე ჩანაწერი?')
+                      ) {
+                        return;
+                      }
+                      setStage1Text(activeSim.editingOriginalText || '');
+                      setAutoSaveDirty(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D1A8] bg-[#FCF7EB] hover:bg-[#F5ECD5] px-3 py-1.5 text-xs font-medium text-[#7A5013]"
                   >
-                    <Save size={14} /> {savingDraft ? 'ინახება...' : 'შენახვა'}
+                    <Copy size={13} /> საწყისი ტექსტის ჩასმა
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => advanceToStage(2)}
-                  className="w-full sm:w-auto justify-center px-5 sm:px-6 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2"
-                >
-                  დასრულება და გააზრებაზე გადასვლა <ArrowRight size={16} className="shrink-0" />
-                </button>
+                </div>
+              </div>
+
+              <textarea
+                id="sim-stage1-textarea"
+                rows={12}
+                value={stage1Text}
+                onChange={(e) => {
+                  setStage1Text(e.target.value);
+                  setAutoSaveDirty(true);
+                }}
+                placeholder="ჩაწერე ან ჩასვი საწყისი ტექსტი და გაასწორე მასში დაშვებული ყველა შეცდომა..."
+                className="w-full p-4 sm:p-5 rounded-2xl border border-[#C9D2C8] bg-[#FCFBF7] font-editorial text-[15px] sm:text-[16px] leading-[1.9] text-[#214C38] outline-none focus:border-[#347653]"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="text-xs text-[#6E7A70] tabular-nums">
+                  {countWords(stage1Text)} სიტყვა · {stage1Text.length} სიმბოლო
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                  {user && attemptId && (
+                    <button
+                      type="button"
+                      disabled={savingDraft}
+                      onClick={() => saveDraftToServer(true)}
+                      className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl border border-[#E1E2D7] bg-white hover:bg-[#F7F5EC] text-xs font-medium text-[#214C38] inline-flex items-center gap-1.5"
+                    >
+                      <Save size={14} /> {savingDraft ? 'ინახება...' : 'შენახვა'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => advanceToStage(2)}
+                    className="w-full sm:w-auto justify-center px-5 sm:px-6 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                  >
+                    დასრულება და პუბლიცისტურ გააზრებაზე გადასვლა <ArrowRight size={16} className="shrink-0" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* STAGE 2: TEXT COMPREHENSION (SPLIT STICKY READING PANE) */}
+        {/* STAGE 2: TEXT COMPREHENSION — STICKY PASSAGE + SEQUENTIAL SINGLE QUESTION */}
         {stage === 2 && (
           <div key="stage-2" className="animate-prepex-stage grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Reading Pane */}
-            <div className="lg:col-span-6 lg:sticky lg:top-52 rounded-2xl bg-white border border-[#E1E2D7] overflow-hidden">
+            <div className="lg:col-span-6 lg:sticky lg:top-44 rounded-2xl bg-white border border-[#E1E2D7] overflow-hidden">
               {activeSim.compCoverUrl && (
                 <AdaptiveCover
                   src={activeSim.compCoverUrl}
                   alt={activeSim.compTextTitle || activeSim.title}
                   mode="full"
-                  fullMaxHeightClass="max-h-[45vh] sm:max-h-[340px]"
+                  fullMaxHeightClass="max-h-[38vh] sm:max-h-[300px]"
                 />
               )}
-              <div className="p-6 space-y-3 max-h-[65vh] overflow-y-auto">
+              <div className="p-5 sm:p-6 space-y-3 max-h-[65vh] overflow-y-auto">
                 <div className="text-xs font-semibold text-[#347653]">
-                  II ნაწილი — საკითხავი ტექსტი
+                  2. პუბლიცისტური წერილი
                 </div>
                 {activeSim.compTextTitle && (
                   <h2 className="font-editorial text-xl font-bold text-[#214C38]">
@@ -1140,154 +1539,246 @@ export function ExamSimulationRunner({
                 {activeSim.compAuthorName && (
                   <div className="text-xs text-[#6E7A70]">{activeSim.compAuthorName}</div>
                 )}
-                <div className="font-editorial text-[15px] leading-[1.85] text-[#28332A] whitespace-pre-wrap pt-2 border-t border-[#ECEEE6]">
+                <div className="font-editorial text-[15px] leading-[1.85] text-[#28332A] whitespace-pre-wrap break-words pt-2 border-t border-[#ECEEE6]">
                   {activeSim.compMainText}
                 </div>
               </div>
             </div>
 
-            {/* Questions Pane */}
+            {/* Sequential Question Pane (One Question At A Time) */}
             <div className="lg:col-span-6 space-y-4">
-              <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 flex items-center justify-between text-xs text-[#4A574D]">
-                <span className="font-semibold text-[#214C38]">
-                  ტექსტის გააზრების კითხვები
-                </span>
-                <span className="tabular-nums font-medium">
-                  პასუხი გაცემულია: {answeredStage2Count} / {activeSim.compQuestions.length}
-                </span>
+              {/* Progress Bar + Numbered Navigation Dots */}
+              <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#214C38]">
+                    {totalQuestions > 0
+                      ? `კითხვა ${safeQIdx + 1} / ${totalQuestions}`
+                      : 'კითხვები არ არის დამატებული'}
+                  </span>
+                  <span className="tabular-nums font-medium text-[#4A574D]">
+                    პასუხგაცემულია: {answeredStage2Count} / {totalQuestions}
+                  </span>
+                </div>
+
+                {totalQuestions > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeSim.compQuestions.map((q, idx) => {
+                      const isAnswered = (stage2Answers[q.id] || []).length > 0;
+                      const isCurrent = idx === safeQIdx;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => setActiveQuestionIdx(idx)}
+                          className={`h-8 w-8 rounded-lg text-xs font-semibold tabular-nums border transition-colors ${
+                            isCurrent
+                              ? 'bg-[#347653] border-[#347653] text-white'
+                              : isAnswered
+                                ? 'bg-[#EAF5EF] border-[#9AD0B3] text-[#1C4A36]'
+                                : 'bg-white border-[#E1E2D7] text-[#5B685E] hover:border-[#347653]/50'
+                          }`}
+                        >
+                          {idx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {activeSim.compQuestions.map((q, qIdx) => {
-                const selected = stage2Answers[q.id] || [];
-                return (
-                  <div
-                    key={q.id}
-                    className="rounded-2xl bg-white border border-[#E1E2D7] p-5 space-y-3.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#6E7A70] tabular-nums">
-                        კითხვა {qIdx + 1} · {q.points} ქულა
+              {currentQ ? (
+                <div className="rounded-2xl bg-white border border-[#E1E2D7] p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#6E7A70] tabular-nums">
+                      კითხვა {safeQIdx + 1} · {currentQ.points} ქულა
+                    </span>
+                    {currentQ.skillTag && (
+                      <span className="rounded-full bg-[#EEF4EC] px-2.5 py-0.5 text-[11px] font-medium text-[#214C38]">
+                        {currentQ.skillTag}
                       </span>
-                      {q.skillTag && (
-                        <span className="rounded-full bg-[#EEF4EC] px-2.5 py-0.5 text-[11px] font-medium text-[#214C38]">
-                          {q.skillTag}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="font-semibold text-[15px] text-[#214C38] leading-snug">
-                      {q.prompt}
-                    </h3>
-                    <div className="space-y-2">
-                      {q.options.map((opt, oi) => {
-                        const checked = selected.includes(opt.id);
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => selectCompOption(q.id, opt.id)}
-                            className={`w-full text-left rounded-xl border px-4 py-3 text-sm transition-colors flex items-start gap-3 ${
+                    )}
+                  </div>
+
+                  <h3 className="font-semibold text-[16px] text-[#214C38] leading-snug">
+                    {currentQ.prompt}
+                  </h3>
+
+                  <div className="space-y-2.5">
+                    {currentQ.options.map((opt, oi) => {
+                      const checked = currentSelected.includes(opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => selectCompOption(currentQ.id, opt.id)}
+                          className={`w-full text-left rounded-xl border px-4 py-3.5 text-sm transition-colors flex items-start gap-3 ${
+                            checked
+                              ? 'border-[#347653] bg-[#EFF6F0] text-[#1D4632] font-medium'
+                              : 'border-[#E1E2D7] bg-white text-[#2F3B31] hover:border-[#A5BAA8]'
+                          }`}
+                        >
+                          <span
+                            className={`w-6 h-6 shrink-0 rounded-full border flex items-center justify-center text-xs font-bold mt-0.5 ${
                               checked
-                                ? 'border-[#347653] bg-[#F2F6F2] text-[#214C38] font-medium'
-                                : 'border-[#E1E2D7] bg-white text-[#2F3B31] hover:border-[#A5BAA8]'
+                                ? 'border-[#347653] bg-[#347653] text-white'
+                                : 'border-[#B8C4BA] bg-white text-[#214C38]'
                             }`}
                           >
-                            <span
-                              className={`w-6 h-6 shrink-0 rounded-full border flex items-center justify-center text-xs font-bold mt-0.5 ${
-                                checked
-                                  ? 'border-[#347653] bg-[#347653] text-white'
-                                  : 'border-[#B8C4BA] bg-white text-[#214C38]'
-                              }`}
-                            >
-                              {getGeorgianOptionLetter(oi)}
-                            </span>
-                            <span className="leading-snug flex-1 break-words">{opt.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                            {getGeorgianOptionLetter(oi)}
+                          </span>
+                          <span className="leading-snug flex-1 break-words">{opt.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                );
-              })}
 
+                  {/* Sequential Prev / Next Navigation */}
+                  <div className="pt-3 border-t border-[#ECEEE6] flex flex-wrap items-center justify-between gap-2.5">
+                    <button
+                      type="button"
+                      disabled={safeQIdx === 0}
+                      onClick={() => setActiveQuestionIdx((i) => Math.max(0, i - 1))}
+                      className="px-4 py-2.5 rounded-xl border border-[#E1E2D7] bg-white hover:bg-[#F7F5EC] text-xs sm:text-sm font-medium text-[#214C38] inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <ArrowLeft size={15} /> წინა კითხვა
+                    </button>
+
+                    {safeQIdx < totalQuestions - 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveQuestionIdx((i) => Math.min(totalQuestions - 1, i + 1))}
+                        className="px-5 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        შემდეგი კითხვა <ArrowRight size={15} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={totalQuestions > 0 && answeredStage2Count < totalQuestions}
+                        onClick={() => advanceToStage(3)}
+                        className="px-5 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        დასრულება და თემის დაწერაზე გადასვლა <ArrowRight size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-white border border-[#E1E2D7] p-6 text-center text-sm text-[#6E7A70]">
+                  ამ სიმულაციაში კითხვები ჯერ არ არის დამატებული.
+                </div>
+              )}
+
+              {/* Bottom Stage Action Bar */}
               <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 flex flex-wrap items-center justify-between gap-3">
                 {user && attemptId ? (
                   <button
                     type="button"
                     disabled={savingDraft}
-                    onClick={() => saveCurrentStageDraft(true)}
-                    className="px-4 py-2.5 rounded-xl border border-[#E1E2D7] bg-white hover:bg-[#F7F5EC] text-xs font-medium text-[#214C38] inline-flex items-center gap-1.5"
+                    onClick={() => saveDraftToServer(true)}
+                    className="px-4 py-2 rounded-xl border border-[#E1E2D7] bg-white hover:bg-[#F7F5EC] text-xs font-medium text-[#214C38] inline-flex items-center gap-1.5"
                   >
-                    <Save size={14} /> შენახვა
+                    <Save size={14} /> {savingDraft ? 'ინახება...' : 'შენახვა'}
                   </button>
                 ) : (
                   <span className="text-xs text-[#6E7A70] tabular-nums">
-                    {answeredStage2Count} / {activeSim.compQuestions.length} შევსებული
+                    {answeredStage2Count} / {totalQuestions} შევსებული
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => advanceToStage(3)}
-                  className="w-full sm:w-auto justify-center px-5 sm:px-6 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2"
-                >
-                  დასრულება და თემაზე გადასვლა <ArrowRight size={16} className="shrink-0" />
-                </button>
+
+                {totalQuestions > 0 && answeredStage2Count < totalQuestions ? (
+                  <span className="text-xs font-medium text-[#7A6228] tabular-nums">
+                    შემდეგ ნაწილზე გადასასვლელად უპასუხე ყველა კითხვას (დარჩენილია {totalQuestions - answeredStage2Count})
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => advanceToStage(3)}
+                    className="px-4 py-2 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    დასრულება და თემის დაწერაზე გადასვლა <ArrowRight size={14} />
+                  </button>
+                )}
               </div>
             </div>
           </div>
         )}
 
-        {/* STAGE 3: ESSAY WRITING */}
+        {/* STAGE 3: LITERARY TEXT + ESSAY WRITING */}
         {stage === 3 && (
-          <div key="stage-3" className="animate-prepex-stage space-y-5">
-            <div className="rounded-2xl bg-white border border-[#BDD9D4] p-4 sm:p-6 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1.5">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F564F]">
-                    <PenLine size={14} /> III ნაწილი — თემის წერა
-                  </div>
-                  <h2 className="font-editorial text-xl sm:text-2xl font-bold text-[#214C38]">
-                    {activeSim.essayTitle}
-                  </h2>
+          <div key="stage-3" className="animate-prepex-stage grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Literary text reading pane */}
+            <div className="lg:col-span-5 lg:sticky lg:top-44 rounded-2xl bg-white border border-[#BDD9D4] p-4 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1F564F]">
+                  <PenLine size={14} /> 3. მხატვრული ტექსტი და თემის პირობა
                 </div>
-                <span className="rounded-full bg-[#EFF7F6] border border-[#BDD9D4] px-3.5 py-1 text-xs font-bold text-[#1F564F] tabular-nums shrink-0">
+                <span className="rounded-full bg-[#EFF7F6] border border-[#BDD9D4] px-3 py-0.5 text-xs font-bold text-[#1F564F] tabular-nums shrink-0">
                   მაქს. {activeSim.essayMaxScore} ქულა
                 </span>
               </div>
 
-              <p className="text-[15px] text-[#2F3B31] leading-relaxed whitespace-pre-wrap">
-                {activeSim.essayPrompt}
-              </p>
+              {activeSim.essayLiteraryText && activeSim.essayLiteraryText.trim().length > 0 && (
+                <div className="rounded-xl bg-[#FCFBF7] border border-[#D4E7E4] p-4 sm:p-5 space-y-2">
+                  {activeSim.essayLiteraryTitle && (
+                    <h3 className="font-editorial text-lg font-bold text-[#214C38]">
+                      {activeSim.essayLiteraryTitle}
+                    </h3>
+                  )}
+                  {activeSim.essayLiteraryAuthor && (
+                    <div className="text-xs text-[#6E7A70]">{activeSim.essayLiteraryAuthor}</div>
+                  )}
+                  <div className="font-editorial text-[15px] leading-[1.85] text-[#28332A] whitespace-pre-wrap break-words pt-2 border-t border-[#E4EFEA]">
+                    {activeSim.essayLiteraryText}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <h2 className="font-editorial text-lg sm:text-xl font-bold text-[#214C38]">
+                  {activeSim.essayTitle}
+                </h2>
+                <p className="text-sm text-[#2F3B31] leading-relaxed whitespace-pre-wrap">
+                  {activeSim.essayPrompt}
+                </p>
+              </div>
 
               {activeSim.essayInstructions && (
-                <div className="rounded-xl bg-[#F4F9F8] border border-[#D4E7E4] p-4 text-xs sm:text-sm text-[#314E4A] whitespace-pre-wrap">
+                <div className="rounded-xl bg-[#F4F9F8] border border-[#D4E7E4] p-3.5 text-xs text-[#314E4A] whitespace-pre-wrap">
                   <div className="font-semibold mb-1">ინსტრუქცია</div>
                   {activeSim.essayInstructions}
                 </div>
               )}
 
               {activeSim.essayCriteria && (
-                <div className="rounded-xl bg-[#FBF8F0] border border-[#E1E2D7] p-4 text-xs text-[#4A574D] whitespace-pre-wrap">
+                <div className="rounded-xl bg-[#FBF8F0] border border-[#E1E2D7] p-3.5 text-xs text-[#4A574D] whitespace-pre-wrap">
                   <div className="font-semibold text-[#214C38] mb-1">შეფასების კრიტერიუმები</div>
                   {activeSim.essayCriteria}
                 </div>
               )}
             </div>
 
-            <div className="rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4">
+            {/* Essay writing textarea pane */}
+            <div className="lg:col-span-7 rounded-2xl bg-white border border-[#E1E2D7] p-4 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E7A70]">
-                <span className="font-semibold text-[#214C38]">შენი ნაშრომი</span>
+                <span className="font-semibold text-sm text-[#214C38]">
+                  3. ტექსტის მიხედვით თემის დაწერა
+                </span>
                 <span className="tabular-nums">
                   {countWords(stage3EssayText)} სიტყვა · {stage3EssayText.length} სიმბოლო
-                  {savedDraftAt ? ` · შენახულია` : ''}
+                  {savedDraftAt ? ' · შენახულია' : ''}
                 </span>
               </div>
 
               <textarea
-                rows={16}
+                rows={18}
                 value={stage3EssayText}
-                onChange={(e) => setStage3EssayText(e.target.value)}
-                placeholder="დაიწყე შენი არგუმენტირებული თემის წერა აქ..."
-                className="w-full p-5 rounded-2xl border border-[#E1E2D7] bg-[#FCFBF7] font-editorial text-[16px] leading-[1.9] text-[#214C38] outline-none focus:border-[#1F564F]"
+                onChange={(e) => {
+                  setStage3EssayText(e.target.value);
+                  setAutoSaveDirty(true);
+                }}
+                placeholder="წაიკითხე მხატვრული ტექსტი და დაწერე შენი თემა აქ..."
+                className="w-full p-4 sm:p-5 rounded-2xl border border-[#E1E2D7] bg-[#FCFBF7] font-editorial text-[15px] sm:text-[16px] leading-[1.9] text-[#214C38] outline-none focus:border-[#1F564F]"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
@@ -1295,7 +1786,7 @@ export function ExamSimulationRunner({
                   <button
                     type="button"
                     disabled={savingDraft}
-                    onClick={() => saveCurrentStageDraft(true)}
+                    onClick={() => saveDraftToServer(true)}
                     className="px-4 py-2.5 rounded-xl border border-[#BDD9D4] bg-[#EFF7F6] hover:bg-[#E1F1EF] text-xs font-semibold text-[#1F564F] inline-flex items-center gap-1.5"
                   >
                     <Save size={14} /> {savingDraft ? 'ინახება...' : 'ნაშრომის შენახვა'}
@@ -1313,7 +1804,7 @@ export function ExamSimulationRunner({
                   className="w-full sm:w-auto justify-center px-7 py-3 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50"
                 >
                   <CheckCircle2 size={16} />
-                  {submitting ? 'ბარდება...' : 'გამოცდის ჩაბარება'}
+                  {submitting ? 'ბარდება...' : 'ნაშრომის ჩაბარება'}
                 </button>
               </div>
             </div>
@@ -1324,11 +1815,25 @@ export function ExamSimulationRunner({
   }
 
   // =========================================================================
-  // 4. SIMULATIONS LIST & MY ATTEMPTS
+  // 4. SIMULATION CARD CATALOG
   // =========================================================================
   return (
-    <div className="relative space-y-8 animate-prepex-in">
+    <div className="relative max-w-6xl mx-auto py-2 sm:py-6 space-y-6 animate-prepex-in">
       <AmbientPageOrnaments tone="focused" />
+
+      <div className="text-center max-w-2xl mx-auto space-y-2.5 px-1">
+        <div className="inline-flex items-center gap-2 rounded-full bg-[#EEF5EF] border border-[#CDE0D0] px-4 py-1 text-xs font-semibold text-[#214C38]">
+          <ClipboardCheck size={14} className="text-[#347653]" />
+          <span>ეროვნული გამოცდის სრული ფორმატი — 60 ქულა</span>
+        </div>
+        <h1 className="font-editorial text-[clamp(1.7rem,4.5vw,2.4rem)] font-bold leading-tight text-[#214C38]">
+          გამოცდის სიმულაცია
+        </h1>
+        <p className="text-sm sm:text-base text-[#4F5F54] leading-relaxed">
+          აირჩიე სიმულაცია და გაიარე სამივე ნაწილი თანმიმდევრობით: 1. რედაქტირება (16 ქ.), 2. პუბლიცისტური წერილის გააზრება (12 ქ.) და 3. ტექსტის მიხედვით თემის დაწერა (32 ქ.).
+        </p>
+      </div>
+
       {error && (
         <div className="rounded-xl bg-[#FCEFEE] border border-[#F2CECC] px-4 py-3 text-sm text-[#992F2B]">
           {error}
@@ -1336,132 +1841,116 @@ export function ExamSimulationRunner({
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="h-56 rounded-2xl bg-[#E8EDE8] animate-pulse" />
-          <div className="h-56 rounded-2xl bg-[#E8EDE8] animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[1, 2, 3].map((k) => (
+            <div key={k} className="h-96 rounded-2xl bg-[#E8EDE8] animate-pulse" />
+          ))}
         </div>
       ) : simulations.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-[#E1E2D7] p-12 text-center space-y-2">
-          <ClipboardCheck size={30} className="mx-auto text-[#A5BAA8]" />
-          <p className="font-medium text-[#214C38]">გამოქვეყნებული სრული სიმულაცია ჯერ არ არის</p>
+        <div className="rounded-2xl bg-white border border-[#DCE2D7] p-12 text-center space-y-2 max-w-xl mx-auto">
+          <ClipboardCheck size={34} className="mx-auto text-[#A5BAA8]" />
+          <h2 className="font-editorial text-xl font-bold text-[#214C38]">
+            სიმულაციები ჯერ არ არის დამატებული
+          </h2>
           <p className="text-sm text-[#6E7A70]">
-            ადმინისტრატორს შეუძლია შექმნას სამნაწილიანი სიმულაცია მართვის პანელიდან.
+            ადმინისტრატორის მიერ გამოქვეყნებული სრული გამოცდის ვარიანტები ავტომატურად გამოჩნდება აქ.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {simulations.map((sim, idx) => (
-            <div
-              key={sim.id}
-              className="group prepex-card-hover animate-prepex-in rounded-2xl bg-white border border-[#E1E2D7] overflow-hidden flex flex-col justify-between hover:border-[#347653]"
-              style={{ animationDelay: `${Math.min(idx, 6) * 60}ms` }}
-            >
-              <div>
-                {sim.compCoverUrl && (
-                  <AdaptiveCover
-                    src={sim.compCoverUrl}
-                    alt={sim.title}
-                    mode="card"
-                    hoverZoom
-                    className="aspect-[16/9] w-full"
-                  />
-                )}
-                <div className="p-4 sm:p-6 space-y-3">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
-                    <span className="rounded-full bg-[#FCF7EB] border border-[#E6D1A8] px-2.5 py-0.5 text-[#8A5A16]">
-                      I. რედაქტირება
+        <div
+          className={`grid gap-5 ${
+            simulations.length === 1
+              ? 'grid-cols-1 max-w-md mx-auto'
+              : simulations.length === 2
+                ? 'grid-cols-1 md:grid-cols-2 max-w-4xl mx-auto'
+                : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
+          }`}
+        >
+          {simulations.map((sim) => {
+            const hasResume = Boolean(sim.inProgress);
+            const totalMin =
+              sim.totalTimeMinutes > 0
+                ? sim.totalTimeMinutes
+                : sim.editingTimeMinutes + sim.comprehensionTimeMinutes + sim.essayTimeMinutes;
+
+            return (
+              <article
+                key={sim.id}
+                className="group rounded-2xl bg-white border border-[#DCE2D7] overflow-hidden flex flex-col transition-all duration-200 hover:border-[#347653]/60 hover:shadow-[0_14px_34px_-22px_rgba(33,76,56,0.35)]"
+              >
+                {/* Cover Image or Illustrated Green/Cream Fallback */}
+                <div className="relative">
+                  {sim.compCoverUrl ? (
+                    <AdaptiveCover
+                      src={sim.compCoverUrl}
+                      alt={sim.title}
+                      mode="card"
+                      className="aspect-[16/10] w-full"
+                      hoverZoom
+                    />
+                  ) : (
+                    <div className="aspect-[16/10] w-full bg-gradient-to-br from-[#214C38] via-[#2F6A4B] to-[#3E855F] p-5 flex flex-col justify-between text-[#FAF8F1]">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-xs px-3 py-1 text-[11px] font-semibold">
+                          <ClipboardCheck size={13} /> სრული გამოცდა
+                        </span>
+                        <span className="text-[11px] font-bold opacity-85 tabular-nums">60 ქულა</span>
+                      </div>
+                      <div className="flex items-end justify-between gap-2">
+                        <span className="font-editorial text-lg font-bold leading-snug line-clamp-2 opacity-95">
+                          {sim.title}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {hasResume && sim.inProgress && (
+                    <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-[#FDF6E7]/95 border border-[#E6CE9A] px-3 py-1 text-[11px] font-bold text-[#7A5013] shadow-xs">
+                      <Play size={11} className="fill-current" />
+                      ეტაპი {sim.inProgress.currentStage}/3
+                      {typeof sim.inProgress.remainingSec === 'number'
+                        ? ` · ${formatClock(sim.inProgress.remainingSec)}`
+                        : ''}
+                    </div>
+                  )}
+                </div>
+
+                {/* Card Body */}
+                <div className="p-5 flex-1 flex flex-col gap-3.5">
+                  <div className="space-y-1.5 flex-1">
+                    <h2 className="font-editorial text-lg sm:text-xl font-bold text-[#214C38] leading-snug line-clamp-2">
+                      {sim.title}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#55655A] leading-relaxed line-clamp-2">
+                      {sim.description ||
+                        'სრული სამნაწილიანი საგამოცდო ვარიანტი: რედაქტირება, ტექსტის გააზრება და თემა.'}
+                    </p>
+                  </div>
+
+                  {/* Duration & 3-Stage Score Summary */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECEEE6] text-xs text-[#4A574D] tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#214C38]">
+                      <Clock size={14} className="text-[#347653]" />
+                      {totalMin > 0 ? `${totalMin} წუთი` : 'დრო შეუზღუდავია'}
                     </span>
-                    <span className="rounded-full bg-[#EFF6EF] border border-[#C3DEC5] px-2.5 py-0.5 text-[#214C38]">
-                      II. გააზრება ({sim.questionCount})
-                    </span>
-                    <span className="rounded-full bg-[#EFF7F6] border border-[#BDD9D4] px-2.5 py-0.5 text-[#1F564F]">
-                      III. თემა ({sim.essayMaxScore} ქ.)
+                    <span className="text-[11px] text-[#6A786E]">
+                      16 · 12 · {sim.essayMaxScore || 32} = {28 + (sim.essayMaxScore || 32)} ქ.
                     </span>
                   </div>
-                  <h2 className="font-editorial text-xl font-bold text-[#214C38]">{sim.title}</h2>
-                  <p className="text-sm text-[#5F6C62] leading-relaxed">{sim.description}</p>
-                </div>
-              </div>
 
-              <div className="px-4 pb-4 sm:px-6 sm:pb-6 pt-2 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-[#6E7A70] inline-flex items-center gap-1.5 tabular-nums">
-                  <Clock size={13} />
-                  {sim.totalTimeMinutes > 0
-                    ? `სულ ${sim.totalTimeMinutes} წუთი`
-                    : 'დროის ლიმიტის გარეშე'}
+                  <button
+                    type="button"
+                    onClick={() => openSimulation(sim.id, hasResume)}
+                    className="w-full justify-center py-3 px-4 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                  >
+                    <span>{hasResume ? 'სიმულაციის გაგრძელება' : 'სიმულაციის დაწყება'}</span>
+                    <ArrowRight size={16} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openSimulation(sim.id)}
-                  className="px-5 py-2.5 rounded-xl bg-[#347653] hover:bg-[#214C38] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
-                >
-                  დაწყება <ArrowRight size={15} />
-                </button>
-              </div>
-            </div>
-          ))}
+              </article>
+            );
+          })}
         </div>
-      )}
-
-      {/* Authenticated student's past simulation attempts */}
-      {user && myAttempts.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="font-editorial text-xl font-bold text-[#214C38]">
-            ჩემი ჩაბარებული სიმულაციები
-          </h2>
-          <div className="rounded-2xl bg-white border border-[#E1E2D7] overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-[#F7F5EC] border-b border-[#E1E2D7] text-xs text-[#4A574D]">
-                  <th className="py-3 px-4 font-semibold">სიმულაცია</th>
-                  <th className="py-3 px-4 font-semibold">II. გააზრება</th>
-                  <th className="py-3 px-4 font-semibold">III. თემა</th>
-                  <th className="py-3 px-4 font-semibold">სტატუსი</th>
-                  <th className="py-3 px-4 font-semibold">თარიღი</th>
-                  <th className="py-3 px-4 font-semibold text-right">მოქმედება</th>
-                </tr>
-              </thead>
-              <tbody>
-                {myAttempts.map((a) => (
-                  <tr key={a.id} className="border-b last:border-b-0 border-[#ECEEE6]">
-                    <td className="py-3 px-4 font-medium text-[#214C38]">{a.simulationTitle}</td>
-                    <td className="py-3 px-4 text-xs tabular-nums">
-                      {a.stage2Score} / {a.stage2MaxScore}
-                    </td>
-                    <td className="py-3 px-4 text-xs tabular-nums">
-                      {a.essayScore !== null
-                        ? `${a.essayScore} / ${a.essayMaxScore}`
-                        : `— / ${a.essayMaxScore}`}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${
-                          a.status === 'graded'
-                            ? 'bg-[#EAF5EF] border-[#C6E4D3] text-[#20543E]'
-                            : 'bg-[#FDF6E7] border-[#ECD6A4] text-[#8A5A16]'
-                        }`}
-                      >
-                        {SIM_ATTEMPT_STATUS_LABELS[a.status]}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#778278] tabular-nums whitespace-nowrap">
-                      {a.submittedAt ? formatGeorgianDate(a.submittedAt) : '—'}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openPastAttempt(a.id)}
-                        className="text-xs font-semibold text-[#347653] hover:underline whitespace-nowrap"
-                      >
-                        შედეგის ნახვა
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
       )}
     </div>
   );

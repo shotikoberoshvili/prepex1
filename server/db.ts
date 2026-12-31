@@ -1433,7 +1433,7 @@ function seedIfEmpty(): void {
       options: Array<{ label: string; isCorrect: boolean }>
     ) => {
       const qid = newId();
-      cqStmt.run(qid, compId, prompt, skillTag, explanation, sortOrder);
+      cqStmt.run(qid, compId, prompt, '', explanation, sortOrder);
       options.forEach((o, idx) => coStmt.run(newId(), qid, o.label, o.isCorrect ? 1 : 0, idx + 1));
     };
 

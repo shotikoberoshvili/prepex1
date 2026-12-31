@@ -25,14 +25,12 @@ import {
   createSession,
   DESIGNATED_ADMIN_EMAIL,
   getUserById,
-  hasAnyAdmin,
   hashPassword,
   optionalAuth,
   requireAdmin,
   requireAuth,
   revokeSession,
   setSessionCookie,
-  verifyEnvAdminPasscode,
   verifyPassword,
 } from './server/auth.ts';
 import type { AuthedRequest } from './server/auth.ts';
@@ -40,6 +38,7 @@ import { generatePipoReply } from './server/pipo.ts';
 import { createStudyItemsRouter } from './server/studyItems.ts';
 import { createSimulationsRouter } from './server/simulations.ts';
 import { createCurriculumRouter } from './server/curriculum.ts';
+import { sendContactNotificationEmail } from './server/mailer.ts';
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -192,70 +191,6 @@ const loginSchema = z.object({
   password: z.string().min(1, 'შეიყვანეთ პაროლი.'),
 });
 
-app.get('/api/auth/admin-bootstrap-status', (_req: Request, res: Response) => {
-  const hasEnvPasscode = Boolean((process.env.ADMIN_PASSCODE || '').trim());
-  const adminExists = hasAnyAdmin();
-  res.json({
-    canClaim: !hasEnvPasscode && !adminExists,
-    hasEnvPasscode,
-    adminExists,
-  });
-});
-
-app.post('/api/auth/admin-bootstrap', (req: Request, res: Response) => {
-  const hasEnvPasscode = Boolean((process.env.ADMIN_PASSCODE || '').trim());
-  if (hasEnvPasscode) {
-    // Allow claiming/elevating only with valid ADMIN_PASSCODE
-    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
-    if (!verifyEnvAdminPasscode(passcode)) {
-      res.status(403).json({ error: 'არასწორი ადმინისტრატორის კოდი.' });
-      return;
-    }
-  } else if (hasAnyAdmin()) {
-    res.status(403).json({ error: 'ადმინისტრატორის ანგარიში უკვე შექმნილია.' });
-    return;
-  }
-
-  const parsed = registerSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'არასწორი მონაცემები.' });
-    return;
-  }
-
-  const email = parsed.data.email.toLowerCase();
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as
-    | { id: string }
-    | undefined;
-  const ts = nowIso();
-  let userId: string;
-
-  if (existing && hasEnvPasscode) {
-    userId = existing.id;
-    db.prepare("UPDATE users SET role = 'admin', status = 'active', password_hash = ?, updated_at = ? WHERE id = ?").run(
-      hashPassword(parsed.data.password),
-      ts,
-      userId
-    );
-  } else if (existing) {
-    res.status(409).json({ error: 'ეს ელფოსტა უკვე გამოიყენება.' });
-    return;
-  } else {
-    userId = newId();
-    db.prepare(
-      "INSERT INTO users (id, email, password_hash, role, status, created_at, updated_at) VALUES (?, ?, ?, 'admin', 'active', ?, ?)"
-    ).run(userId, email, hashPassword(parsed.data.password), ts, ts);
-    db.prepare(
-      `INSERT INTO user_profiles (user_id, first_name, last_name, target_year, bio, updated_at)
-       VALUES (?, ?, ?, ?, '', ?)`
-    ).run(userId, parsed.data.firstName, parsed.data.lastName, parsed.data.targetYear ?? 2027, ts);
-  }
-
-  setSetting('admin_claimed', '1');
-  const token = createSession(userId);
-  setSessionCookie(res, token);
-  res.status(201).json({ token, user: getUserById(userId) });
-});
-
 app.post('/api/auth/register', (req: Request, res: Response) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -302,11 +237,6 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   if (row.status === 'suspended') {
     res.status(403).json({ error: 'თქვენი ანგარიში დროებით შეჩერებულია. მიმართეთ ადმინისტრაციას.' });
     return;
-  }
-
-  // Server-side verified admin role check exclusively for DESIGNATED_ADMIN_EMAIL
-  if (email === DESIGNATED_ADMIN_EMAIL && row.role !== 'admin') {
-    db.prepare("UPDATE users SET role = 'admin', updated_at = ? WHERE id = ?").run(nowIso(), row.id);
   }
 
   const token = createSession(row.id);
@@ -2007,7 +1937,12 @@ app.put('/api/admin/users/:id/status', requireAdmin, (req: AuthedRequest, res: R
 
 app.put('/api/admin/users/:id/role', requireAdmin, (req: AuthedRequest, res: Response) => {
   const id = String(req.params.id);
-  const role = req.body?.role === 'admin' ? 'admin' : 'user';
+  const parsedRole = z.enum(['user', 'admin']).safeParse(req.body?.role);
+  if (!parsedRole.success) {
+    res.status(400).json({ error: 'არასწორი როლი.' });
+    return;
+  }
+  const role = parsedRole.data;
   const target = db.prepare('SELECT email FROM users WHERE id = ?').get(id) as { email: string } | undefined;
   if (!target) {
     res.status(404).json({ error: 'მომხმარებელი ვერ მოიძებნა.' });
@@ -2304,18 +2239,68 @@ const contactSchema = z.object({
   message: z.string().trim().min(5, 'შეტყობინება ძალიან მოკლეა.').max(3000),
 });
 
-app.post('/api/contact', (req: Request, res: Response) => {
-  const parsed = contactSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'შეამოწმეთ ველები.' });
-    return;
+const contactRateLimits = new Map<string, { count: number; resetAt: number }>();
+const CONTACT_RATE_WINDOW_MS = 10 * 60 * 1000;
+const CONTACT_RATE_MAX = 5;
+
+function checkContactRateLimit(req: Request): boolean {
+  const now = Date.now();
+  if (contactRateLimits.size > 500) {
+    for (const [key, entry] of contactRateLimits.entries()) {
+      if (entry.resetAt <= now) contactRateLimits.delete(key);
+    }
   }
-  const id = newId();
-  db.prepare(
-    `INSERT INTO contact_messages (id, name, email, subject, message, status, created_at)
-     VALUES (?, ?, ?, ?, ?, 'new', ?)`
-  ).run(id, parsed.data.name, parsed.data.email, parsed.data.subject ?? '', parsed.data.message, nowIso());
-  res.status(201).json({ ok: true, id });
+  const forwarded = req.headers['x-forwarded-for'];
+  const clientIp =
+    (typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : undefined) ||
+    req.socket.remoteAddress ||
+    'unknown';
+  const entry = contactRateLimits.get(clientIp);
+  if (!entry || entry.resetAt <= now) {
+    contactRateLimits.set(clientIp, { count: 1, resetAt: now + CONTACT_RATE_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= CONTACT_RATE_MAX) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+app.post('/api/contact', async (req: Request, res: Response) => {
+  try {
+    if (!checkContactRateLimit(req)) {
+      res.status(429).json({ error: 'ძალიან ბევრი მოთხოვნა. გთხოვთ, სცადოთ მოგვიანებით.' });
+      return;
+    }
+    const parsed = contactSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'შეამოწმეთ ველები.' });
+      return;
+    }
+    const id = newId();
+    const createdAt = nowIso();
+    const subject = parsed.data.subject ?? '';
+    db.prepare(
+      `INSERT INTO contact_messages (id, name, email, subject, message, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'new', ?)`
+    ).run(id, parsed.data.name, parsed.data.email, subject, parsed.data.message, createdAt);
+
+    const emailResult = await sendContactNotificationEmail({
+      id,
+      name: parsed.data.name,
+      email: parsed.data.email,
+      subject,
+      message: parsed.data.message,
+      createdAt,
+    });
+
+    res.status(201).json({ ok: true, id, emailSent: emailResult.sent });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Contact handler error';
+    console.error(`[contact] Unexpected error: ${msg.slice(0, 180)}`);
+    res.status(500).json({ error: 'შეტყობინების გაგზავნა ვერ მოხერხდა. სცადეთ მოგვიანებით.' });
+  }
 });
 
 app.get('/api/admin/contact-messages', requireAdmin, (_req: AuthedRequest, res: Response) => {

@@ -200,7 +200,7 @@ function loadItemDetail(itemId: string, includeAnswers: boolean): Record<string,
       return {
         id: q.id,
         prompt: q.prompt,
-        skillTag: q.skill_tag,
+        skillTag: '',
         sortOrder: Number(q.sort_order),
         ...(includeAnswers
           ? { explanation: q.explanation, sourceExcerpt: String(q.source_excerpt ?? '') }
@@ -333,7 +333,7 @@ function saveTypeDetails(itemId: string, itemType: string, body: Record<string, 
           qid,
           itemId,
           prompt,
-          String(q.skillTag ?? '').trim(),
+          '',
           String(q.explanation ?? '').trim(),
           String(q.sourceExcerpt ?? '').trim(),
           idx + 1
@@ -469,12 +469,13 @@ export function createStudyItemsRouter(): express.Router {
     }));
 
     const studentText = String(req.body?.studentText ?? req.body?.editedText ?? '');
+    const configuredMax = mappedErrors.reduce((sum, e) => sum + (e.points ?? 1), 0);
     const unified = gradeEditingFullText({
       originalText: det?.original_text ?? '',
       correctedText: det?.corrected_text ?? '',
       studentText,
       errors: mappedErrors,
-      maxScore: UNIFIED_EXAM_FORMAT.editingMaxScore,
+      maxScore: configuredMax > 0 ? configuredMax : UNIFIED_EXAM_FORMAT.editingMaxScore,
     });
 
     if (req.user) {
@@ -533,7 +534,7 @@ export function createStudyItemsRouter(): express.Router {
       return {
         id: qid,
         prompt: String(q.prompt ?? ''),
-        skillTag: String(q.skill_tag ?? ''),
+        skillTag: '',
         explanation: String(q.explanation ?? ''),
         sourceExcerpt: String(q.source_excerpt ?? ''),
         points: 1,

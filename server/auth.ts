@@ -50,15 +50,6 @@ export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-export function verifyEnvAdminPasscode(passcode: string): boolean {
-  const configured = (process.env.ADMIN_PASSCODE || '').trim();
-  if (!configured || !passcode) return false;
-  const a = Buffer.from(passcode);
-  const b = Buffer.from(configured);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
 export function createSession(userId: string): string {
   const token = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashToken(token);
@@ -231,11 +222,4 @@ export function requireAdmin(req: AuthedRequest, res: Response, next: NextFuncti
     }
     next();
   });
-}
-
-export function hasAnyAdmin(): boolean {
-  const row = db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin'").get() as {
-    c: number;
-  };
-  return row.c > 0;
 }
