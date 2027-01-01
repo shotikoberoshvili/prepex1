@@ -4,7 +4,8 @@ interface AdaptiveCoverProps {
   src: string;
   alt: string;
   /**
-   * "card": Uniform 16:10 grid card with object-cover and smart portrait-aware object-position.
+   * "card": Uniform grid card frame showing 100% of the uploaded image without cropping (object-contain)
+   * with a soft color-matched ambient backdrop for non-matching aspect ratios.
    * "full": Shows the entire image without cropping using adaptive sizing + soft ambient halo backdrop.
    */
   mode?: 'card' | 'full';
@@ -19,8 +20,8 @@ interface AdaptiveCoverProps {
 }
 
 /**
- * Automatically adapts a single uploaded cover photo (portrait, square, or landscape)
- * to both uniform card grids and uncropped full cover frames with zero manual cropping.
+ * Automatically adapts any uploaded cover photo (portrait, square, landscape, or wide)
+ * to both uniform card grids and full cover frames with zero cropping or distortion.
  */
 export function AdaptiveCover({
   src,
@@ -51,28 +52,18 @@ export function AdaptiveCover({
     return fallback ? <>{fallback}</> : null;
   }
 
-  // Smart focal point so tall portraits & squares never slice off faces/upper subjects in cards
-  const cardObjectPosition =
-    aspectRatio === null
-      ? '50% 30%'
-      : aspectRatio < 0.85
-        ? '50% 18%'
-        : aspectRatio <= 1.25
-          ? '50% 25%'
-          : '50% 50%';
-
   if (mode === 'full') {
-    const needsAmbientBackdrop = aspectRatio !== null && aspectRatio < 1.35;
+    const needsAmbientBackdrop = aspectRatio !== null && (aspectRatio < 1.35 || aspectRatio > 2.2);
 
     return (
       <div
         className={`relative w-full overflow-hidden bg-[#F2EFE4] flex items-center justify-center ${className}`}
       >
-        {/* Soft ambient halo from the same photo eliminates flat blank sidebars for square/portrait uploads */}
         <img
           src={src}
           alt=""
           aria-hidden="true"
+          decoding="async"
           referrerPolicy="no-referrer"
           className={`pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl transition-opacity duration-300 ${
             needsAmbientBackdrop ? 'opacity-40' : 'opacity-20'
@@ -85,26 +76,47 @@ export function AdaptiveCover({
         <img
           src={src}
           alt={alt}
+          decoding="async"
           referrerPolicy="no-referrer"
           onLoad={handleLoad}
           onError={() => setImgErr(true)}
-          className={`relative z-10 block h-auto w-full object-contain object-center ${fullMaxHeightClass} ${imgClassName}`}
+          className={`relative z-10 block h-auto w-full max-w-full object-contain object-center ${fullMaxHeightClass} ${imgClassName}`}
         />
       </div>
     );
   }
 
+  // Card mode: show 100% of the cover image without cropping while keeping uniform grid card heights
+  const needsAmbientBackdrop = aspectRatio === null || aspectRatio < 1.38 || aspectRatio > 1.85;
+
   return (
-    <div className={`relative overflow-hidden bg-[#F4F2E8] ${className}`}>
+    <div
+      className={`relative overflow-hidden bg-[#F4F2E8] flex items-center justify-center ${className}`}
+    >
+      {/* Soft color-matched ambient halo fills outer space naturally when ratio differs from card frame */}
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        className={`pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl transition-opacity duration-300 ${
+          needsAmbientBackdrop ? 'opacity-45' : 'opacity-20'
+        }`}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[#F4F2E8]/25"
+      />
       <img
         src={src}
         alt={alt}
+        decoding="async"
         referrerPolicy="no-referrer"
         onLoad={handleLoad}
         onError={() => setImgErr(true)}
-        style={{ objectPosition: cardObjectPosition }}
-        className={`h-full w-full object-cover ${
-          hoverZoom ? 'transition-transform duration-500 ease-out group-hover:scale-[1.04]' : ''
+        className={`relative z-10 h-full w-full object-contain object-center ${
+          hoverZoom ? 'transition-transform duration-500 ease-out group-hover:scale-[1.015]' : ''
         } ${imgClassName}`}
       />
     </div>

@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, formatDuration, formatGeorgianDate } from '../lib/api';
+import { AdaptiveCover } from './AdaptiveCover';
 import {
   SIM_ATTEMPT_STATUS_LABELS,
   SIM_ERROR_TYPES,
@@ -1390,10 +1391,11 @@ export function AdminSimulationStudio({
                       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
                         <div className="w-full sm:w-48 aspect-[16/10] rounded-xl overflow-hidden border border-[#E1E2D7] bg-[#F4F5EF] flex items-center justify-center shrink-0">
                           {coverPreview ? (
-                            <img
+                            <AdaptiveCover
                               src={coverPreview}
                               alt="ქავერი"
-                              className="w-full h-full object-cover"
+                              mode="card"
+                              className="w-full h-full"
                             />
                           ) : (
                             <ImagePlus size={22} className="text-[#9AA49A]" />
@@ -1729,10 +1731,11 @@ export function AdminSimulationStudio({
                         <div className="sm:col-span-5 space-y-2">
                           <div className="aspect-[16/9] rounded-xl overflow-hidden border border-[#E1E2D7] bg-[#F4F5EF] flex items-center justify-center">
                             {coverPreview ? (
-                              <img
+                              <AdaptiveCover
                                 src={coverPreview}
                                 alt="ქავერი"
-                                className="w-full h-full object-cover"
+                                mode="card"
+                                className="w-full h-full"
                               />
                             ) : (
                               <ImagePlus size={20} className="text-[#9AA49A]" />

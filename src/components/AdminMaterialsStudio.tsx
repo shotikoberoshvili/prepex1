@@ -953,7 +953,7 @@ export function AdminMaterialsStudio({ onDataChanged }: AdminMaterialsStudioProp
                       )}
                     </div>
                     <p className="text-[11px] leading-snug text-[#6E7A70]">
-                      ერთი ატვირთული ფოტო ავტომატურად მოერგება როგორც ქარდს (ცენტრირებით), ისე ტესტირების გვერდის სრულ ქავერს.
+                      ნებისმიერი ზომის ატვირთული ფოტო სრულად და ჩამოჭრის გარეშე გამოჩნდება როგორც ქარდზე, ისე დეტალურ გვერდზე.
                     </p>
                     <input
                       ref={fileInputRef}
